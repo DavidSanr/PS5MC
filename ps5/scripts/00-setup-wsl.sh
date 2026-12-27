@@ -51,9 +51,11 @@ echo "==> pacbrew-repo (ported libraries)"
 if [ ! -d "$WORK/pacbrew-repo" ]; then
   git clone --depth 1 https://github.com/ps5-payload-dev/pacbrew-repo.git "$WORK/pacbrew-repo"
 fi
-# zlib.net keeps only its newest release at this address
+# these sites have dropped the versions pacbrew asks for; GitHub has the same files
 sed -i 's#https://zlib.net/zlib-#https://github.com/madler/zlib/releases/download/v$pkgver/zlib-#' \
   "$WORK/pacbrew-repo/libminizip/PKGBUILD"
+sed -i 's#https://download.libsodium.org/libsodium/releases/#https://github.com/jedisct1/libsodium/releases/download/$pkgver-RELEASE/#' \
+  "$WORK/pacbrew-repo/libsodium/PKGBUILD"
 if [ ! -f "$PS5_PAYLOAD_SDK/target/user/homebrew/lib/pkgconfig/libavcodec.pc" ]; then
   # Builds and installs every package (pacman -U) into the sysroot, SDK first,
   # in the order of upstream's ci-libs.sh - but through our own loop, because
