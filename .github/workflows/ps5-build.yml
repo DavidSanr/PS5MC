@@ -69,6 +69,7 @@ jobs:
           LIBS_ONLY: 1
           RESUME: 1
         run: |
+          mkdir -p "$HOME/ps5-work" # else tar creates it as root
           [ ! -f "$SYSROOT_TAR" ] || sudo tar -C / -xpf "$SYSROOT_TAR"
           # a second try gets past a download that failed
           bash ps5/scripts/00-setup-wsl.sh || bash ps5/scripts/00-setup-wsl.sh
@@ -150,6 +151,7 @@ jobs:
       - name: Build
         if: steps.done.outputs.cache-hit != 'true'
         run: |
+          mkdir -p "$HOME/ps5-work"
           sudo tar -C / -xpf "$SYSROOT_TAR" && rm "$SYSROOT_TAR"
           export PATH="$HOME/.local/bin:$PATH"
           bash ps5/scripts/00-setup-wsl.sh
@@ -202,6 +204,7 @@ jobs:
           LIBS_ONLY: 1
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          mkdir -p "$HOME/ps5-work/ps5-opengl/build"
           for tar in "$SYSROOT_TAR" "$DRIVER_TAR"; do sudo tar -C / -xpf "$tar"; rm "$tar"; done
           bash ps5/scripts/00-setup-wsl.sh
           df -h /
