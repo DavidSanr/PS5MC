@@ -73,6 +73,16 @@ jobs:
           # a second try gets past a download that failed
           bash ps5/scripts/00-setup-wsl.sh || bash ps5/scripts/00-setup-wsl.sh
 
+      - name: List every download that fails
+        if: failure()
+        run: |
+          cd "$HOME/ps5-work/pacbrew-repo"
+          for recipe in $(sed -n '/^PKGS=(/,/^ *)/p' ci-libs.sh | sed -e 's/^PKGS=(//' -e 's/#.*//' -e 's/)//'); do
+            [[ " $PACBREW_SKIP " == *" $recipe "* || -e "$HOME/ps5-work/pacbrew-done/$recipe" ]] && continue
+            (cd "$recipe" && timeout 180 makepkg --verifysource -d > /tmp/fetch.log 2>&1) ||
+              { echo "!! $recipe"; grep ERROR -A1 /tmp/fetch.log || tail -3 /tmp/fetch.log; }
+          done
+
       - name: Libraries pacbrew lacks
         if: steps.done.outputs.cache-hit != 'true'
         run: |
