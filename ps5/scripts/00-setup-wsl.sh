@@ -62,6 +62,8 @@ if [ ! -f "$PS5_PAYLOAD_SDK/target/user/homebrew/lib/pkgconfig/libavcodec.pc" ];
     bash "$(dirname "${BASH_SOURCE[0]}")/01-pacbrew-resume.sh" sdk
 fi
 
+[ "${LIBS_ONLY:-0}" = 1 ] && exit 0 # the CI builds the GL driver in a job of its own
+
 echo "==> ps5-opengl -> $PS5_OPENGL_PREFIX"
 # Extra host tools for ps5-opengl (docs/building.md): shader-compiler checks
 # need glslangValidator + SPIR-V Tools; Mesa 26 needs a newer Meson than the
