@@ -70,6 +70,9 @@ start-up:
    and the drive appears under *Videos → Files → Add videos… → Browse* as
    `/mnt/usb0` and so on.
 
+**nexHEN** needs no daemon: turn on *Toolbox > System > Mount USB and External
+Drives*, and the drives appear a few seconds after Kodi starts.
+
 Without a daemon, Kodi runs as before with network sources only. The request is
 a file (`{"PID":"<pid>"}` in the title's `/download0/etahen_jailbreak`), which
 the daemon consumes.

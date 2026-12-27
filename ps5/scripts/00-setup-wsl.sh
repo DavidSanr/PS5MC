@@ -80,7 +80,8 @@ export PATH="$HOME/.local/bin:$PATH"
 # 81d4235 (the RELRO fix, same build layout as before). Newer main restructured
 # the build (Ninja), which the tooling here has not been validated against.
 if [ ! -d "$WORK/ps5-native-app-boilerplate" ]; then
-  git clone https://github.com/blackbearreloaded/ps5-native-app-boilerplate.git "$WORK/ps5-native-app-boilerplate"
+  # the original repository is gone; this fork still has 81d4235
+  git clone https://github.com/lucasliet/ps5-native-app-boilerplate.git "$WORK/ps5-native-app-boilerplate"
   ( cd "$WORK/ps5-native-app-boilerplate" \
       && { git checkout -q 4e1d1277dd0531a9a9df8c780e446b9cc26534dd 2>/dev/null \
            || git checkout -q 81d4235346afc7490e98866af4020e94f255b204 2>/dev/null \
@@ -105,7 +106,7 @@ fi
 if [ ! -d "$WORK/ps5-opengl" ]; then
   # pinned: patches/ps5-opengl/kodi-additions.py is written against this revision
   PS5_OPENGL_COMMIT="$(tr -d '[:space:]' < "$(dirname "${BASH_SOURCE[0]}")/../patches/ps5-opengl/PS5-OPENGL-COMMIT")"
-  git clone --no-checkout https://github.com/blackbearreloaded/ps5-opengl.git "$WORK/ps5-opengl"
+  git clone --no-checkout https://github.com/BlackBearRevived/ps5-opengl.git "$WORK/ps5-opengl"
   git -C "$WORK/ps5-opengl" checkout -q "$PS5_OPENGL_COMMIT"
 fi
 if [ ! -f "$PS5_OPENGL_PREFIX/lib/cmake/PS5OpenGL/PS5OpenGLConfig.cmake" ]; then
