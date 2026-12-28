@@ -229,6 +229,13 @@ jobs:
           name: PS5MC-${{ env.VERSION }}-kodi22-exfat
           path: ~/ps5mc-releases/${{ env.VERSION }}/*.exfat
 
+      # turns the addresses of a crash report into function names
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PS5MC-${{ env.VERSION }}-kodi22-symbols
+          path: ~/ps5mc-stage-22/app/build/llvm-pie.elf
+          if-no-files-found: error
+
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
