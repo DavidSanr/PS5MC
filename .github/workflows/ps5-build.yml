@@ -8,8 +8,7 @@ on:
       - '.github/workflows/ps5-build.yml'
       - 'cmake/**/ps5/**'
       - 'ps5/**'
-      - 'xbmc/platform/ps5/**'
-      - 'xbmc/windowing/ps5/**'
+      - 'xbmc/**'
       - '!ps5/**/*.md'
 
 permissions:
