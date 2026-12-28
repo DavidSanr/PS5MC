@@ -35,6 +35,16 @@ int __wrap_pipe(int fds[2])
 int sceNetSetsockopt(int s, int level, int optname, const void* optval, int optlen);
 int __real_fcntl(int fd, int cmd, ...);
 
+/* fails on anything that is not a socket */
+static int set_nonblocking(int fd, int nonblocking)
+{
+  const int error = errno;
+  const int result = sceNetSetsockopt(fd, SCE_NET_SOL_SOCKET, SCE_NET_SO_NBIO, &nonblocking,
+                                      sizeof(nonblocking));
+  errno = error;
+  return result;
+}
+
 int __wrap_fcntl(int fd, int cmd, ...)
 {
   if (cmd == F_SETFD)
@@ -46,15 +56,20 @@ int __wrap_fcntl(int fd, int cmd, ...)
   long arg = va_arg(ap, long);
   va_end(ap);
   int result = __real_fcntl(fd, cmd, arg);
-  if (cmd == F_SETFL)
-  {
-    const int error = errno;
-    const int nonblocking = (arg & O_NONBLOCK) != 0;
-    /* fails on anything that is not a socket, which keeps the real result */
-    if (sceNetSetsockopt(fd, SCE_NET_SOL_SOCKET, SCE_NET_SO_NBIO, &nonblocking,
-                         sizeof(nonblocking)) == 0)
-      result = 0;
-    errno = error;
-  }
+  if (cmd == F_SETFL && set_nonblocking(fd, (arg & O_NONBLOCK) != 0) == 0)
+    result = 0;
   return result;
+}
+
+/* socket() for a PS5 title: SOCK_NONBLOCK sets the O_NONBLOCK flag, but the
+ * socket blocks all the same (see above). curl creates its sockets this way
+ * and, seeing the flag set, never calls F_SETFL. Linked with --wrap=socket. */
+int __real_socket(int domain, int type, int protocol);
+
+int __wrap_socket(int domain, int type, int protocol)
+{
+  const int fd = __real_socket(domain, type, protocol);
+  if (fd >= 0 && (type & SOCK_NONBLOCK))
+    set_nonblocking(fd, 1);
+  return fd;
 }

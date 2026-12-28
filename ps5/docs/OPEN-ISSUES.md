@@ -54,9 +54,11 @@ full-screen image is missing; if one is, instrument that upload.
 GUI thread: it froze the GUI for ~35 s). Possibly also delays the start of
 HTTP playback after a HEAD request. Measured on FW 14.23: the kernel refuses
 `fcntl(O_NONBLOCK)` on sockets (errno 13) and they block, while sceNet
-`SO_NBIO` works, so the `fcntl` shim now sets that. *Confirm:* the self-test
-(`kodi-debug`) reports `fcntl(O_NONBLOCK) ... -> non-blocking`, and adding an
-HTTPS source or installing an add-on no longer stalls.
+`SO_NBIO` works, so the `fcntl` shim now sets that. That was not enough: curl
+uses `socket(SOCK_NONBLOCK)`, which the `socket` shim now covers the same way.
+*Confirm:* the self-test (`kodi-debug`) reports `socket(SOCK_NONBLOCK) ... ->
+non-blocking`, and adding an HTTPS source or installing an add-on no longer
+stalls.
 
 **UPnP discovery** (fixed in 1.3, from liujiny's fork): Neptune now lists
 interfaces with `getifaddrs`. *Confirm:* the self-test line `interfaces:
