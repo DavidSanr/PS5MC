@@ -119,7 +119,10 @@ rather than copy). Large feature, not started.
 (`shims/native-app/thread_stack.c`; 1 MiB overflowed during thumbnail
 extraction). A title's flexible-memory pool is 448 MiB and shared with the
 video decoder's workspace; if thread stacks are committed from it, ~40 threads
-would take most of it. *Unmeasured.* *Next:* log flexible memory available at
+would take most of it. Seen on FW 14.23: Umbrella starts 20 threads and only
+16 came up. Python threads now take 2 MiB and every refused stack is retried
+smaller; the klog line `threads: a N KiB stack was refused` gives the error
+and the memory left. *Unmeasured:* the rest. *Next:* log flexible memory available at
 startup and during 4K playback (`sceKernelAvailableFlexibleMemorySize`, if the
 SDK stubs export it). Only if it is short: move stacks to direct memory -
 which then means owning stack lifetime for detached threads.
