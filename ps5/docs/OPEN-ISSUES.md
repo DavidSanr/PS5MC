@@ -138,7 +138,7 @@ the server.
   `xbmc/windowing/Resolution.cpp` (our refresh patches 0010/0012); the trial
   rebase is clean. Take it at the 22.0 tag: `ONLY=22 ONTO=22.0-Piers bash
   ps5/scripts/50-upstream-update.sh --apply`.
-- **ps5-opengl:** 58 commits since our pin `122aa899` (2026-09-25): SDK 1.0.1
+- **ps5-opengl:** 55 commits since our pin `262ac8b5` (2026-09-28): SDK 1.0.1
   (vertex-buffer references), scanout pool flush and re-arm on shutdown,
   compute/geometry/draw paths, EGL context creation, signed releases. All nine
   Kodi additions still find their places; the three files they patch changed
