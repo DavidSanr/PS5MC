@@ -1,0 +1,76 @@
+name: Crash probe (temporary)
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/tmp-crash-probe.yml']
+permissions:
+  actions: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 52215357764 -R "$GITHUB_REPOSITORY" -n PS5MC-1.3-kodi22-zip -D dl
+          unzip -q dl/*.zip -d app
+          E=$(find app -name eboot.bin); sha256sum "$E"
+          cat > cand.py <<'P'
+          import struct,sys
+          d=open(sys.argv[1],'rb').read(); i=0x1a0
+          def segs():
+              e=struct.unpack_from('<HHIQQQIHHHHHH',d,i+16); P=[struct.unpack_from('<IIQQQQQQ',d,i+e[4]+k*56) for k in range(e[9])]
+              n=struct.unpack_from('<H',d,24)[0]; S=[struct.unpack_from('<QQQQ',d,32+k*32) for k in range(n)]
+              out=[]
+              for fl,off,fs,ms in S:
+                  if fl&0x800:
+                      p=P[(fl>>20)&0xfff]; out.append((p[3],off,fs))
+              return P,out
+          P,M=segs()
+          def rd(va,n):
+              for v,o,s in M:
+                  if v<=va<v+s: return d[o+va-v:o+va-v+n]
+              return b''
+          dyn=[p for p in P if p[0]==2][0]; D=rd(dyn[3],dyn[5]); T={}; L=[]
+          for k in range(0,len(D),16):
+              t,v=struct.unpack_from('<qQ',D,k); T.setdefault(t,v); L.append((t,v))
+          if len(sys.argv)>2 and sys.argv[2]=='dyn':
+              for t,v in L: print(hex(t),hex(v))
+          strt,symt,jmp,jsz,rela,rsz=T.get(5),T.get(6),T.get(23),T.get(2),T.get(7),T.get(8)
+          def st(o):
+              s=rd(strt+o,300); return s[:s.index(b'\0')].decode('latin1')
+          def sym(n):
+              a=struct.unpack('<IBBHQQ',rd(symt+n*24,24)); return st(a[0]),a
+          G={}
+          for b,z in ((jmp,jsz),(rela,rsz)):
+              if not b: continue
+              R=rd(b,z)
+              for k in range(0,len(R),24):
+                  o,inf,ad=struct.unpack_from('<QQq',R,k)
+                  if inf&0xffffffff in (6,7,1) :
+                      nm,a=sym(inf>>32); G[o]=(nm,a[1]>>4,a[3])
+          if len(sys.argv)>2 and sys.argv[2]=='imports':
+              for o,v in sorted(G.items()): print(hex(o),*v)
+              sys.exit()
+          low=0x3fe7; end=M[0][2]
+          def plt(t):
+              b=rd(t,16)
+              for off in (0,4):
+                  if b[off:off+2]==b'\xff\x25':
+                      g=t+off+6+struct.unpack_from('<i',b,off+2)[0]; return g
+              return None
+          for va in range(low,end,0x4000):
+              b=rd(va-7,7)
+              if b[2]==0xe8:
+                  t=va+struct.unpack('<i',b[3:])[0]
+                  if 0<=t<end:
+                      g=plt(t)
+                      if g is not None: print(hex(va),'PLT',hex(g),G.get(g))
+                      continue
+              if b[1:3]==b'\xff\x15':
+                  g=va+struct.unpack('<i',b[3:])[0]; print(hex(va),'GOT',hex(g),G.get(g)); continue
+              if b[5]==0xff and (b[6]&0x38)==0x10 or b[4]==0xff and (b[5]&0xf8)==0x50 or b[1]==0xff and (b[2]&0xf8)==0x90: print(hex(va),'ind',b.hex())
+          P
+          echo "== segments"; python3 -c "import sys; sys.argv=['c','$E','x']; s=open('cand.py').read().split('low=0x3fe7')[0]; exec(s); [print([hex(x) for x in p]) for p in P]"
+          echo "== candidates"; python3 cand.py "$E"
+          echo "== imports"; python3 cand.py "$E" imports | awk '{print $2,$3}' | sort -u
