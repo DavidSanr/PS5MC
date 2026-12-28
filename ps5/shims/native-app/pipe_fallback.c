@@ -20,10 +20,19 @@ int __wrap_pipe(int fds[2])
  * exec), and the kernel may refuse F_SETFD/F_GETFD on some descriptors, which
  * would fail callers that only set FD_CLOEXEC after a pipe or socketpair
  * (curl's resolver wake-up). Those two commands are answered as success;
- * everything else goes to the real call. Linked with --wrap=fcntl. */
+ * everything else goes to the real call. Linked with --wrap=fcntl.
+ *
+ * O_NONBLOCK has no effect on a title's sockets: curl then waits in recv()
+ * until the server closes the connection. Sony's own option does work, so
+ * F_SETFL sets it as well. */
+#include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
 
+#define SCE_NET_SOL_SOCKET 0xffff
+#define SCE_NET_SO_NBIO 0x1200
+
+int sceNetSetsockopt(int s, int level, int optname, const void* optval, int optlen);
 int __real_fcntl(int fd, int cmd, ...);
 
 int __wrap_fcntl(int fd, int cmd, ...)
@@ -36,5 +45,18 @@ int __wrap_fcntl(int fd, int cmd, ...)
   va_start(ap, cmd);
   long arg = va_arg(ap, long);
   va_end(ap);
-  return __real_fcntl(fd, cmd, arg);
+  const int result = __real_fcntl(fd, cmd, arg);
+  if (cmd == F_SETFL && result == 0)
+  {
+    const int saved = errno;
+    int type = 0;
+    socklen_t length = sizeof(type);
+    if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &length) == 0)
+    {
+      const int nonblocking = (arg & O_NONBLOCK) != 0;
+      sceNetSetsockopt(fd, SCE_NET_SOL_SOCKET, SCE_NET_SO_NBIO, &nonblocking, sizeof(nonblocking));
+    }
+    errno = saved;
+  }
+  return result;
 }
