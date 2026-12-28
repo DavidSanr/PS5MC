@@ -22,9 +22,9 @@ int __wrap_pipe(int fds[2])
  * (curl's resolver wake-up). Those two commands are answered as success;
  * everything else goes to the real call. Linked with --wrap=fcntl.
  *
- * O_NONBLOCK has no effect on a title's sockets: curl then waits in recv()
- * until the server closes the connection. Sony's own option does work, so
- * F_SETFL sets it as well. */
+ * The kernel refuses O_NONBLOCK on a title's sockets (EACCES, FW 14.23) and
+ * they stay blocking: curl then waits in recv() until the server closes the
+ * connection. Sony's own option works, so F_SETFL sets it as well. */
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -45,18 +45,16 @@ int __wrap_fcntl(int fd, int cmd, ...)
   va_start(ap, cmd);
   long arg = va_arg(ap, long);
   va_end(ap);
-  const int result = __real_fcntl(fd, cmd, arg);
-  if (cmd == F_SETFL && result == 0)
+  int result = __real_fcntl(fd, cmd, arg);
+  if (cmd == F_SETFL)
   {
-    const int saved = errno;
-    int type = 0;
-    socklen_t length = sizeof(type);
-    if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &length) == 0)
-    {
-      const int nonblocking = (arg & O_NONBLOCK) != 0;
-      sceNetSetsockopt(fd, SCE_NET_SOL_SOCKET, SCE_NET_SO_NBIO, &nonblocking, sizeof(nonblocking));
-    }
-    errno = saved;
+    const int error = errno;
+    const int nonblocking = (arg & O_NONBLOCK) != 0;
+    /* fails on anything that is not a socket, which keeps the real result */
+    if (sceNetSetsockopt(fd, SCE_NET_SOL_SOCKET, SCE_NET_SO_NBIO, &nonblocking,
+                         sizeof(nonblocking)) == 0)
+      result = 0;
+    errno = error;
   }
   return result;
 }
