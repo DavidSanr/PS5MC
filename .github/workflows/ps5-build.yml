@@ -215,7 +215,9 @@ jobs:
         run: |
           # 40-release.sh builds the branch of this name
           git show-ref -q --verify refs/heads/ps5mc-piers || git branch ps5mc-piers
+          bash ps5/scripts/lib/prefetch-sources.sh "$PWD" "$HOME/ps5mc-build-22"
           bash ps5/scripts/40-release.sh "$VERSION" --no-publish
+          sha256sum "$HOME/ps5mc-releases/$VERSION"/*.zip "$HOME/ps5mc-releases/$VERSION"/*.exfat
 
       - uses: actions/upload-artifact@v7
         with:
