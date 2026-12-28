@@ -13,6 +13,7 @@
 #include "threads/IRunnable.h"
 
 #include <memory>
+#include <mutex>
 #include <string>
 
 namespace XFILE
@@ -46,14 +47,23 @@ namespace XFILE
 
     void AllowNonLocalSources(bool allow) { m_allowNonLocalSources = allow; }
 
-    std::shared_ptr<IDirectory> GetDirImpl() { return m_pDir; }
-    void ReleaseDirImpl() { m_pDir.reset(); }
+    std::shared_ptr<IDirectory> GetDirImpl()
+    {
+      std::lock_guard lock(m_dirMutex);
+      return m_pDir;
+    }
+    void ReleaseDirImpl()
+    {
+      std::lock_guard lock(m_dirMutex);
+      m_pDir.reset();
+    }
 
   protected:
     void CacheThumbs(CFileItemList &items);
 
     std::vector<CMediaSource> m_sources;
     bool m_allowNonLocalSources;
+    std::mutex m_dirMutex; // guards m_pDir
     std::shared_ptr<IDirectory> m_pDir;
   };
 
