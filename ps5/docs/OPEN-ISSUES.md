@@ -65,13 +65,11 @@ interfaces with `getifaddrs`. *Confirm:* the self-test line `interfaces:
 ioctl(SIOCGIFCONF) REFUSED ...` shows the old path failed; Add videos >
 Browse > UPnP devices lists a DLNA server on the network.
 
-**Intermittent black screen on some 4K HDR films** (sound plays, menus
-invisible). No reproducer yet: the one reported file turned out to be Dolby
-Vision profile 5 (now decoded in software). Diagnostics in place: a GL error
-pending at the HDR pack is logged (sampled once a second), and `kodi-debug`
-logs decoded/presented frame counts. *Next:* when it happens, capture the klog
-with `kodi-debug` on (the switch also works from the `/data` home, see the
-README).
+**Black screen with 4K HDR films** (sound plays, menus invisible). Seen on FW
+14.23 with `GL error 0x502 pending at the HDR pack`: preparing the pack left no
+vertex array bound, so every later draw failed until something rebound Kodi's.
+It is now restored. *Confirm:* the first HDR film after starting Kodi shows a
+picture and no GL error is logged.
 
 **Binary add-ons** (inputstream.adaptive, Pillow, pycryptodome) do not load.
 The in-process ELF loader runs and faulted in `ps5elf::resolve`; it writes a
