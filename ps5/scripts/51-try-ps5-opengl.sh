@@ -31,7 +31,7 @@ export PS5_PAYLOAD_SDK="${PS5_PAYLOAD_SDK:-/opt/ps5-payload-sdk}"
 
 if [ ! -d "$TRY_SRC/.git" ]; then
   echo "==> cloning ps5-opengl into $TRY_SRC"
-  git clone -q --no-checkout https://github.com/blackbearreloaded/ps5-opengl.git "$TRY_SRC"
+  git clone -q --no-checkout https://github.com/BlackBearRevived/ps5-opengl.git "$TRY_SRC"
 fi
 git -C "$TRY_SRC" fetch -q origin
 COMMIT="$(git -C "$TRY_SRC" rev-parse --verify "$REV^{commit}")" || { echo "!! unknown revision: $REV"; exit 1; }

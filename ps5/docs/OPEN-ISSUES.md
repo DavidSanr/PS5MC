@@ -52,28 +52,18 @@ full-screen image is missing; if one is, instrument that upload.
 
 **Closing an idle HTTP(S) connection can stall** (patch 0016 moved it off the
 GUI thread: it froze the GUI for ~35 s). Possibly also delays the start of
-HTTP playback after a HEAD request. liujiny's kodi-ps5 fork patches libcurl to
-read with `MSG_DONTWAIT` there, on the theory that `fcntl(O_NONBLOCK)` has no
-effect on PS5 sockets - simulated on a PC, not verified on hardware.
-*Measure first:* with `kodi-debug` on, the network self-test logs
-`sockets: fcntl(O_NONBLOCK) ... -> non-blocking|BLOCKED`, the same for
-`MSG_DONTWAIT` and sceNet `SO_NBIO`, and a `sockets verdict:` line. If
-`fcntl` is BLOCKED but `SO_NBIO` works, fix it once in the `fcntl` shim (set
-`SO_NBIO` too: covers curl, its TLS shutdown, libsmb2, UPnP); if `fcntl`
-works, the stall is elsewhere (TLS shutdown).
+HTTP playback after a HEAD request. Measured on FW 14.23: the kernel refuses
+`fcntl(O_NONBLOCK)` on sockets (errno 13) and they block, while sceNet
+`SO_NBIO` works, so the `fcntl` shim now sets that. That was not enough: curl
+uses `socket(SOCK_NONBLOCK)`, which the `socket` shim now covers the same way.
+*Confirm:* the self-test (`kodi-debug`) reports `socket(SOCK_NONBLOCK) ... ->
+non-blocking`, and adding an HTTPS source or installing an add-on no longer
+stalls.
 
 **UPnP discovery** (fixed in 1.3, from liujiny's fork): Neptune now lists
 interfaces with `getifaddrs`. *Confirm:* the self-test line `interfaces:
 ioctl(SIOCGIFCONF) REFUSED ...` shows the old path failed; Add videos >
 Browse > UPnP devices lists a DLNA server on the network.
-
-**Intermittent black screen on some 4K HDR films** (sound plays, menus
-invisible). No reproducer yet: the one reported file turned out to be Dolby
-Vision profile 5 (now decoded in software). Diagnostics in place: a GL error
-pending at the HDR pack is logged (sampled once a second), and `kodi-debug`
-logs decoded/presented frame counts. *Next:* when it happens, capture the klog
-with `kodi-debug` on (the switch also works from the `/data` home, see the
-README).
 
 **Binary add-ons** (inputstream.adaptive, Pillow, pycryptodome) do not load.
 The in-process ELF loader runs and faulted in `ps5elf::resolve`; it writes a
@@ -91,22 +81,14 @@ old version removed in N ms`. Install two or three add-ons of different
 sizes; time per file vs per KiB says whether it is file creation on /data or
 the copy itself. Then fix that step.
 
-**Film at 59.94 Hz without VRR (3:2 judder).** EVO Player's hardware research
-(docs/hardware/refresh-rate-modes.md in its repo, FW 12.70, PS5 Pro): an app
-gets only two output modes through `sceVideoOutConfigureOutput(handle, mode,
-NULL, NULL, 0)` - 0x1 (system default) and 0xf (119.88 Hz); 23.976/24/50 Hz
-(modes 2/3/9) are refused (`0x8029001e`), the Blu-ray player's Ex call needs a
-system-app capability. EVO falls back to 119.88 Hz for film (5 refreshes per
-frame: no judder) when the display has 120 Hz. We already have both pieces
-(`kOutputModeHighRefresh` = 0xf, `SetOutputMode`). Careful: our patch 0010 once
-chose 119.88 Hz for film; 0012 replaced it with VRR-only, and why is not
-recorded (the "blanked the TV" note in WinSystemPS5 concerns the VRR unpeg,
-not 0xf). Also, `RefreshLinkState` treats any rate above 100 Hz as a VRR link
-and re-checks every 2 s - a fixed 119.88 Hz would be misread. *Next:* a
-switch-gated experiment (fixed 0xf for 23.976/24 fps when there is no VRR
-link and the display supports 120 Hz; its own state, excluded from the VRR
-link check; verify the measured rate and fall back to 0x1 otherwise), tested
-on the console before it becomes a setting.
+**Film at 59.94 Hz without VRR (3:2 judder).** An app gets only two output modes
+through `sceVideoOutConfigureOutput(handle, mode, NULL, NULL, 0)`: 0x1 (system
+default) and 0xf (119.88 Hz); 23.976/24/50 Hz are refused (EVO Player's
+research, FW 12.70). Without a VRR link, 23.976/24 fps video now switches to
+0xf (5 refreshes per frame) and back to 0x1; if the measured rate does not
+follow, it stays at the system rate for the session. *Confirm:* the klog lines
+`fixed 119.88 Hz on: in effect` and, after the film, `cadence: ... frames by
+refreshes on screen:` with nearly all frames at 5.
 
 **Dolby Vision profile 5** has no HDR10 base layer and shows a green/purple
 tint. Since 1.2 it is routed to FFmpeg (software), but software decoding does
@@ -121,7 +103,10 @@ rather than copy). Large feature, not started.
 (`shims/native-app/thread_stack.c`; 1 MiB overflowed during thumbnail
 extraction). A title's flexible-memory pool is 448 MiB and shared with the
 video decoder's workspace; if thread stacks are committed from it, ~40 threads
-would take most of it. *Unmeasured.* *Next:* log flexible memory available at
+would take most of it. Seen on FW 14.23: Umbrella starts 20 threads and only
+16 came up. Python threads now take 2 MiB and every refused stack is retried
+smaller; the klog line `threads: a N KiB stack was refused` gives the error
+and the memory left. *Unmeasured:* the rest. *Next:* log flexible memory available at
 startup and during 4K playback (`sceKernelAvailableFlexibleMemorySize`, if the
 SDK stubs export it). Only if it is short: move stacks to direct memory -
 which then means owning stack lifetime for detached threads.
@@ -138,7 +123,7 @@ the server.
   `xbmc/windowing/Resolution.cpp` (our refresh patches 0010/0012); the trial
   rebase is clean. Take it at the 22.0 tag: `ONLY=22 ONTO=22.0-Piers bash
   ps5/scripts/50-upstream-update.sh --apply`.
-- **ps5-opengl:** 58 commits since our pin `122aa899` (2026-09-25): SDK 1.0.1
+- **ps5-opengl:** 54 commits since our pin `fe5dd4f8` (2026-09-28): SDK 1.0.1
   (vertex-buffer references), scanout pool flush and re-arm on shutdown,
   compute/geometry/draw paths, EGL context creation, signed releases. All nine
   Kodi additions still find their places; the three files they patch changed

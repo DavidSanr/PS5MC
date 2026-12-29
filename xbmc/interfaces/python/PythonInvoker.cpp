@@ -194,6 +194,11 @@ bool CPythonInvoker::execute(const std::string& script, std::vector<std::wstring
   PyEval_RestoreThread(l_threadState);
   if (newInterp)
   {
+#if defined(TARGET_PS5)
+    // Thread stacks come from a small memory pool here, and add-ons start
+    // dozens of threads at once: at Python's 4 MiB they do not all fit.
+    PyThread_set_stacksize(2 * 1024 * 1024);
+#endif
     m_languageHook = new XBMCAddon::Python::PythonLanguageHook(l_threadState->interp);
     m_languageHook->RegisterMe();
 

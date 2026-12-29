@@ -5,7 +5,9 @@
  *  attributes, and a title's default pthread stack is far smaller than on a
  *  desktop OS - the first thumbnail encode overflowed it. Every
  *  pthread_create() is routed here (lld --wrap=pthread_create, see
- *  scripts/30-deploy.sh) and gets at least PS5_MIN_THREAD_STACK.
+ *  scripts/30-deploy.sh) and gets at least PS5_MIN_THREAD_STACK, unless the
+ *  caller chose a workable size itself (Python, dav1d): stacks come from the
+ *  title's small flexible memory, and an add-on may start dozens of threads.
  *  SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <pthread.h>
@@ -17,12 +19,15 @@
  * crashing at once or - by corrupting neighbouring memory - when the worker
  * thread later terminated. */
 #define PS5_MIN_THREAD_STACK (8u * 1024u * 1024u)
+/* a caller's own size is kept from here on */
+#define PS5_MIN_CHOSEN_STACK (1024u * 1024u)
 /* if the system refuses a thread at that size, smaller ones are tried */
 static const size_t fallback_stacks[] = {4u * 1024u * 1024u, 1024u * 1024u};
 
 int __real_pthread_create(pthread_t* thread, const pthread_attr_t* attr,
                           void* (*start)(void*), void* arg);
 int sceKernelDebugOutText(int channel, const char* text);
+int sceKernelAvailableFlexibleMemorySize(size_t* size);
 
 static void log_default_once(size_t system_default)
 {
@@ -37,56 +42,66 @@ static void log_default_once(size_t system_default)
   sceKernelDebugOutText(0, msg);
 }
 
+static void log_refused_once(size_t refused, int error, size_t used)
+{
+  static int logged[2]; /* no thread at all, smaller stack */
+  if (logged[used != 0])
+    return;
+  logged[used != 0] = 1;
+  size_t available = 0;
+  sceKernelAvailableFlexibleMemorySize(&available);
+  char msg[200];
+  snprintf(msg, sizeof(msg),
+           "[kodi-ps5] threads: a %zu KiB stack was refused (error %d, %zu KiB flexible memory "
+           "left), %s %zu KiB\n",
+           refused / 1024, error, available / 1024, used ? "using" : "no thread, tried down to",
+           (used ? used : PS5_MIN_CHOSEN_STACK) / 1024);
+  sceKernelDebugOutText(0, msg);
+}
+
 int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attr,
                           void* (*start)(void*), void* arg)
 {
   pthread_attr_t local;
-  const pthread_attr_t* use = attr;
-  int own = 0;
+  /* callers hand us their own attr object; changing its stack size is harmless */
+  pthread_attr_t* use = (pthread_attr_t*)attr;
   size_t size = 0;
 
   if (!attr)
   {
-    if (pthread_attr_init(&local) == 0)
-    {
-      if (pthread_attr_getstacksize(&local, &size) == 0)
-        log_default_once(size);
-      if (size < PS5_MIN_THREAD_STACK)
-        pthread_attr_setstacksize(&local, PS5_MIN_THREAD_STACK);
-      use = &local;
-      own = 1;
-    }
+    if (pthread_attr_init(&local) != 0)
+      return __real_pthread_create(thread, NULL, start, arg);
+    use = &local;
   }
-  else if (pthread_attr_getstacksize(attr, &size) == 0 && size < PS5_MIN_THREAD_STACK)
+  if (pthread_attr_getstacksize(use, &size) == 0)
   {
-    /* callers hand us their own attr object; raising its stack size is harmless */
-    pthread_attr_setstacksize((pthread_attr_t*)attr, PS5_MIN_THREAD_STACK);
+    if (!attr)
+      log_default_once(size);
+    if (size < (attr ? PS5_MIN_CHOSEN_STACK : PS5_MIN_THREAD_STACK))
+    {
+      size = PS5_MIN_THREAD_STACK;
+      pthread_attr_setstacksize(use, size);
+    }
   }
 
   int result = __real_pthread_create(thread, use, start, arg);
-  if (result != 0 && own)
+  if (result != 0)
   {
     /* a resource limit on the requested size: retry smaller, and say so once */
+    const int error = result;
+    size_t used = 0;
     for (size_t i = 0; result != 0 && i < sizeof(fallback_stacks) / sizeof(*fallback_stacks); ++i)
     {
-      pthread_attr_setstacksize(&local, fallback_stacks[i]);
-      result = __real_pthread_create(thread, &local, start, arg);
+      if (fallback_stacks[i] >= size)
+        continue;
+      pthread_attr_setstacksize(use, fallback_stacks[i]);
+      result = __real_pthread_create(thread, use, start, arg);
       if (result == 0)
-      {
-        static int reported;
-        if (!reported)
-        {
-          reported = 1;
-          char msg[160];
-          snprintf(msg, sizeof(msg),
-                   "[kodi-ps5] threads: a %u KiB stack was refused, using %zu KiB\n",
-                   PS5_MIN_THREAD_STACK / 1024, fallback_stacks[i] / 1024);
-          sceKernelDebugOutText(0, msg);
-        }
-      }
+        used = fallback_stacks[i];
     }
+    log_refused_once(size, error, used);
   }
-  if (own)
+  if (!attr)
     pthread_attr_destroy(&local);
   return result;
 }

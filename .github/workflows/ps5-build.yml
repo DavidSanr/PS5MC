@@ -1,0 +1,246 @@
+name: PS5 build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ps5mc-*']
+    paths:
+      - '.github/workflows/ps5-build.yml'
+      - 'cmake/**/ps5/**'
+      - 'ps5/**'
+      - 'xbmc/**'
+      - '!ps5/**/*.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ps5-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VERSION: '1.3'
+  PS5_PAYLOAD_SDK: /opt/ps5-payload-sdk
+  PS5_OPENGL_PREFIX: /opt/ps5-opengl-gl46
+  # not used by Kodi; nothing Kodi needs depends on them
+  PACBREW_SKIP: >-
+    glu glew llvm mesa love enet glm dht vulkan-headers
+    SDL2 SDL2_mixer SDL2_ttf SDL2_image SDL2_net SDL2_gfx SDL2_kitchensink
+    lua luajit libquickjs imgui rmlui openal shsrv websrv
+  # /opt and pacman's database belong to root, which actions/cache cannot
+  # restore, so the caches hold tarballs
+  SYSROOT_TAR: /home/runner/sysroot.tar.zst
+  DRIVER_TAR: /home/runner/driver.tar.zst
+
+jobs:
+  sysroot:
+    name: Toolchain and libraries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - id: key
+        run: echo "key=ps5-sysroot-${{ hashFiles('ps5/scripts/0*.sh', 'ps5/scripts/1[1-7]*.sh', 'ps5/scripts/19*.sh', 'ps5/scripts/21*.sh', 'ps5/pacbrew/**', 'ps5/shims/lib*/**', 'ps5/shims/sce_stubs/**', 'ps5/shims/native-app/libc_socket.c') }}" >> "$GITHUB_OUTPUT"
+
+      - id: done
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.SYSROOT_TAR }}
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+
+      - name: Restore the packages of an earlier, failed run
+        if: steps.done.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.SYSROOT_TAR }}
+          key: ps5-partial-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ps5-partial-
+
+      - name: SDK and pacbrew libraries
+        if: steps.done.outputs.cache-hit != 'true'
+        env:
+          LIBS_ONLY: 1
+          RESUME: 1
+        run: |
+          mkdir -p "$HOME/ps5-work" # else tar creates it as root
+          [ ! -f "$SYSROOT_TAR" ] || sudo tar -C / -xpf "$SYSROOT_TAR"
+          # a second try gets past a download that failed
+          bash ps5/scripts/00-setup-wsl.sh || bash ps5/scripts/00-setup-wsl.sh
+
+      - name: List every download that fails
+        if: failure()
+        run: |
+          cd "$HOME/ps5-work/pacbrew-repo"
+          for recipe in $(sed -n '/^PKGS=(/,/^ *)/p' ci-libs.sh | sed -e 's/^PKGS=(//' -e 's/#.*//' -e 's/)//'); do
+            [[ " $PACBREW_SKIP " == *" $recipe "* || -e "$HOME/ps5-work/pacbrew-done/$recipe" ]] && continue
+            (cd "$recipe" && timeout 180 makepkg --verifysource -d > /tmp/fetch.log 2>&1) ||
+              { echo "!! $recipe"; grep ERROR -A1 /tmp/fetch.log || tail -3 /tmp/fetch.log; }
+          done
+
+      - name: Libraries pacbrew lacks
+        if: steps.done.outputs.cache-hit != 'true'
+        run: |
+          for step in 11-build-tinyxml 21-rebuild-libiconv 12-build-libuuid-shim 13-build-brotli \
+                      14-sysroot-pc-files 15-build-dav1d 16-build-ffmpeg 17-build-sce-stubs 19-build-python; do
+            echo "::group::$step"
+            bash "ps5/scripts/$step.sh"
+            echo "::endgroup::"
+          done
+
+      - name: Pack
+        id: pack
+        if: always() && steps.done.outputs.cache-hit != 'true'
+        run: |
+          [ -d "$HOME/ps5-work/pacbrew-done" ] || exit 0
+          git -C "$HOME/ps5-work/pacbrew-repo" clean -fdxq
+          rm -f "$SYSROOT_TAR"
+          sudo tar -C / -I 'zstd -T0' -cpf "$SYSROOT_TAR" opt/ps5-payload-sdk var/lib/pacman \
+            home/runner/ps5-work/pacbrew-repo home/runner/ps5-work/pacbrew-done
+          sudo chown "$USER" "$SYSROOT_TAR"
+          ls -lh "$SYSROOT_TAR"
+          echo packed=true >> "$GITHUB_OUTPUT"
+
+      - if: success() && steps.pack.outputs.packed == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.SYSROOT_TAR }}
+          key: ${{ steps.key.outputs.key }}
+
+      - if: failure() && steps.pack.outputs.packed == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.SYSROOT_TAR }}
+          key: ps5-partial-${{ github.run_id }}-${{ github.run_attempt }}
+
+  driver:
+    name: GL driver and title template
+    needs: sysroot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - id: key
+        run: echo "key=ps5-driver-${{ hashFiles('ps5/scripts/18*.sh', 'ps5/patches/ps5-opengl/**', 'ps5/patches/*.patch') }}-${{ needs.sysroot.outputs.key }}" >> "$GITHUB_OUTPUT"
+
+      - id: done
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.DRIVER_TAR }}
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+
+      - if: steps.done.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.SYSROOT_TAR }}
+          key: ${{ needs.sysroot.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Build
+        if: steps.done.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/ps5-work"
+          sudo tar -C / -xpf "$SYSROOT_TAR" && rm "$SYSROOT_TAR"
+          export PATH="$HOME/.local/bin:$PATH"
+          bash ps5/scripts/00-setup-wsl.sh
+          bash ps5/scripts/18-build-ps5-opengl.sh
+          # 30-deploy.sh packages Kodi in this demo's app directory
+          make -C "$HOME/ps5-work/ps5-opengl" imgui-demo
+
+      - name: Build log
+        if: failure()
+        run: tail -200 "$HOME/ps5-work/ps5-opengl-build.log" || true
+
+      - name: Pack
+        if: steps.done.outputs.cache-hit != 'true'
+        run: |
+          sudo tar -C / -I 'zstd -T0' -cpf "$DRIVER_TAR" opt/ps5-opengl-gl46 \
+            home/runner/ps5-work/ps5-opengl/build/native-app
+          sudo chown "$USER" "$DRIVER_TAR"
+          ls -lh "$DRIVER_TAR"
+
+      - if: steps.done.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.DRIVER_TAR }}
+          key: ${{ steps.key.outputs.key }}
+
+  kodi:
+    name: Kodi title
+    needs: [sysroot, driver]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.SYSROOT_TAR }}
+          key: ${{ needs.sysroot.outputs.key }}
+          fail-on-cache-miss: true
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.DRIVER_TAR }}
+          key: ${{ needs.driver.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Unpack and install host packages
+        env:
+          LIBS_ONLY: 1
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          mkdir -p "$HOME/ps5-work/ps5-opengl/build"
+          for tar in "$SYSROOT_TAR" "$DRIVER_TAR"; do sudo tar -C / -xpf "$tar"; rm "$tar"; done
+          bash ps5/scripts/00-setup-wsl.sh
+          df -h /
+
+      - name: Build and package
+        env:
+          ONLY: 22
+        run: |
+          # 40-release.sh builds the branch of this name
+          git show-ref -q --verify refs/heads/ps5mc-piers || git branch ps5mc-piers
+          bash ps5/scripts/lib/prefetch-sources.sh "$PWD" "$HOME/ps5mc-build-22"
+          bash ps5/scripts/40-release.sh "$VERSION" --no-publish
+          sha256sum "$HOME/ps5mc-releases/$VERSION"/*.zip "$HOME/ps5mc-releases/$VERSION"/*.exfat
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PS5MC-${{ env.VERSION }}-kodi22-zip
+          path: ~/ps5mc-releases/${{ env.VERSION }}/*.zip
+          compression-level: 0
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PS5MC-${{ env.VERSION }}-kodi22-exfat
+          path: ~/ps5mc-releases/${{ env.VERSION }}/*.exfat
+
+      # turns the addresses of a crash report into function names
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PS5MC-${{ env.VERSION }}-kodi22-symbols
+          path: ~/ps5mc-stage-22/app/build/llvm-pie.elf
+          if-no-files-found: error
+
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs
+          path: |
+            ~/ps5mc-releases/${{ env.VERSION }}/*.log
+            ~/ps5mc-stage-22/app-build.log

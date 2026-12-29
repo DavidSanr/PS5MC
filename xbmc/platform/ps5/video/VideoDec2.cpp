@@ -567,7 +567,8 @@ bool CVideoDec2::ToPicture(const void* out, VideoDec2Picture* picture)
   picture->height = output->height;
   picture->pitch = rowBytes;
   picture->bitDepth = m_tenBit ? 10 : 8;
-  InvalidateForRead(buf, static_cast<size_t>(rowBytes) * output->height * 3 / 2);
+  if (m_cpuReads)
+    InvalidateForRead(buf, static_cast<size_t>(rowBytes) * output->height * 3 / 2);
   return true;
 }
 
@@ -624,7 +625,10 @@ bool CVideoDec2::Decode(const uint8_t* au, size_t size, bool& gotPicture,
   sceVideodec2Output output{};
   output.size = sizeof(output);
 
+  const auto start = std::chrono::steady_clock::now();
   const int32_t rc = sceVideodec2Decode(m_decoder, &input, &frame, &output);
+  m_hardwareMs =
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
   picture->immediate = output.buffer == frameBuffer;
   picture->offeredIndex = frameIndex;
   picture->offeredAccepted = frame.accepted != 0;

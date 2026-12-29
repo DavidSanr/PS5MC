@@ -99,6 +99,30 @@ const BitstreamPort* FindBitstreamPort(CAEStreamInfo::DataType type, unsigned in
   return nullptr;
 }
 
+// Not every firmware exports all of the undocumented bitstream functions (FW
+// 14.23 lacks sceAudioOutSysGetHdmiMonitorInfo); the loader leaves a missing
+// import at address 0. The volatile read keeps the compiler from assuming
+// that a function's address is never null.
+template<typename Function>
+bool IsExported(Function* function)
+{
+  Function* volatile address = function;
+  return address != nullptr;
+}
+
+bool HasExBitstream()
+{
+  return IsExported(sceAudioOutExOpen) && IsExported(sceAudioOutExClose) &&
+         IsExported(sceAudioOutExConfigureOutput);
+}
+
+// Closing a Sys port also needs the Ex call that restores normal HDMI output
+bool HasSysBitstream()
+{
+  return IsExported(sceAudioOutSysOpen) && IsExported(sceAudioOutSysClose) &&
+         IsExported(sceAudioOutSysConfigureOutput) && IsExported(sceAudioOutExConfigureOutput);
+}
+
 // CEA-861 audio coding types in the HDMI short audio descriptors
 constexpr uint8_t kCodingAc3 = 0x02;
 constexpr uint8_t kCodingDts = 0x07;
@@ -112,6 +136,11 @@ constexpr uint8_t kCodingMat = 0x0C; // Dolby TrueHD (MAT)
 std::vector<uint8_t> HdmiAudioCodings(std::string& deviceName)
 {
   std::vector<uint8_t> codings;
+  if (!IsExported(sceAudioOutSysGetHdmiMonitorInfo))
+  {
+    CLog::Log(LOGINFO, "CAESinkPS5: this firmware does not export the HDMI audio capabilities");
+    return codings;
+  }
   uint8_t info[AUDIO_OUT_HDMI_MONITOR_INFO_SIZE] = {};
   const int32_t rc =
       sceAudioOutSysGetHdmiMonitorInfo(AUDIO_OUT_HDMI, info, AUDIO_OUT_HDMI_MONITOR_INFO_SIZE);
@@ -208,18 +237,24 @@ void CAESinkPS5::EnumerateDevicesEx(AEDeviceInfoList& list, bool force)
     info.m_streamTypes.insert(info.m_streamTypes.end(), types.begin(), types.end());
     offered += offered.empty() ? name : std::string(", ") + name;
   };
-  if (decodes(kCodingAc3))
+  const bool ex = HasExBitstream();
+  const bool sys = HasSysBitstream();
+  if (!ex || !sys)
+    CLog::Log(LOGWARNING, "CAESinkPS5: missing on this firmware: {}{}{}",
+              ex ? "" : "Dolby Digital/DTS output", !ex && !sys ? ", " : "",
+              sys ? "" : "Dolby TrueHD output");
+  if (ex && decodes(kCodingAc3))
     offer({CAEStreamInfo::STREAM_TYPE_AC3}, "Dolby Digital");
-  if (decodes(kCodingEac3))
+  if (ex && decodes(kCodingEac3))
     offer({CAEStreamInfo::STREAM_TYPE_EAC3}, "Dolby Digital Plus");
-  if (decodes(kCodingDts))
+  if (ex && decodes(kCodingDts))
     offer({CAEStreamInfo::STREAM_TYPE_DTS_512, CAEStreamInfo::STREAM_TYPE_DTS_1024,
            CAEStreamInfo::STREAM_TYPE_DTS_2048, CAEStreamInfo::STREAM_TYPE_DTSHD_CORE},
           "DTS");
-  if (decodes(kCodingMat))
+  if (sys && decodes(kCodingMat))
     offer({CAEStreamInfo::STREAM_TYPE_TRUEHD}, "Dolby TrueHD");
   // DTS-HD only when the receiver says so: unconfirmed on hardware
-  if (!codings.empty() && decodes(kCodingDtsHd))
+  if (ex && !codings.empty() && decodes(kCodingDtsHd))
     offer({CAEStreamInfo::STREAM_TYPE_DTSHD}, "DTS-HD (experimental)");
 
   std::string listed;
@@ -253,6 +288,12 @@ bool CAESinkPS5::OpenBitstreamPort(AEAudioFormat& format)
     CLog::Log(LOGWARNING, "CAESinkPS5: no HDMI bitstream route for {} at {} Hz, {} ch",
               CAEUtil::StreamTypeToStr(format.m_streamInfo.m_type), format.m_sampleRate,
               channels);
+    return false;
+  }
+
+  if (!(port->sys ? HasSysBitstream() : HasExBitstream()))
+  {
+    CLog::Log(LOGWARNING, "CAESinkPS5: this firmware has no {} output", port->name);
     return false;
   }
 

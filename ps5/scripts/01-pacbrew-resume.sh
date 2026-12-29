@@ -10,12 +10,14 @@
 #   REUSE=1 01-pacbrew-resume.sh <package>    install the package's already-built
 #          .pkg.tar.gz instead of rebuilding it (e.g. llvm built fine but the
 #          `sudo pacman -U` step failed) - later packages are built as usual.
+#   RESUME=1 ...           leave out packages an earlier RESUME=1 run installed
 set -uo pipefail
 WORK="${WORK:-$HOME/ps5-work}"
 REPO="$WORK/pacbrew-repo"
 START="${1:?usage: $0 <first-package> [last-package]  (names as in ci-libs.sh)}"
 END="${2:-}"
 SKIP="${SKIP:-}"
+DONE="$WORK/pacbrew-done"
 export MAKEFLAGS="${MAKEFLAGS:--j$(nproc)}"
 cd "$REPO"
 
@@ -33,6 +35,7 @@ for PKG in $PKGS; do
   [ "$PKG" = "$START" ] && FOUND=1
   [ "$FOUND" -eq 1 ] || continue
   case " $SKIP " in *" $PKG "*) echo "==> $PKG (skipped)"; continue;; esac
+  [ "${RESUME:-0}" = 1 ] && [ -e "$DONE/$PKG" ] && { echo "==> $PKG (already installed)"; continue; }
   echo "==> $PKG"
   if [ "$PKG" = "$START" ] && [ "${REUSE:-0}" = 1 ] && ls "$PKG"/ps5-payload-*.pkg.tar.gz >/dev/null 2>&1; then
     echo "    reusing already-built package"
@@ -43,6 +46,7 @@ for PKG in $PKGS; do
   ( cd "$PKG" && rm -f ./*.pkg.tar.gz && rm -rf src pkg && makepkg -c -f -C \
       && sudo pacman --config "$REPO/pacman.conf" --noconfirm -U ./ps5-payload-*.pkg.tar.gz ) \
     || { echo "!! $PKG failed; fix and re-run: $0 $PKG${END:+ $END}   (REUSE=1 if only the install step failed)"; exit 1; }
+  [ "${RESUME:-0}" = 1 ] && mkdir -p "$DONE" && touch "$DONE/$PKG"
   [ "$PKG" = "$END" ] && break
 done
 [ "$FOUND" -eq 1 ] || { echo "'$START' is not in ci-libs.sh's package list"; exit 1; }

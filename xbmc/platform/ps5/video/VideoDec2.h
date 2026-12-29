@@ -69,6 +69,11 @@ public:
   // the decoder's reach until ReleaseFrame. Set before Open.
   void SetPooled(bool pooled) { m_pooled = pooled; }
   bool IsPooled() const { return m_pooled; }
+  // Whether the CPU reads the next pictures. If not, the CPU cache is left
+  // alone: flushing a whole 4K 10-bit picture takes milliseconds.
+  void SetCpuReads(bool reads) { m_cpuReads = reads; }
+  // time the last Decode spent inside the system's decoder
+  double HardwareMs() const { return m_hardwareMs; }
   // pooled mode: Decode found no free frame; the access unit was not consumed
   bool Stalled() const { return m_stalled; }
   // pooled mode: Kodi no longer shows the picture in this frame (any thread)
@@ -139,6 +144,8 @@ private:
     Kodi,    // returned as a picture, until ReleaseFrame
   };
   bool m_pooled = false;
+  bool m_cpuReads = true;
+  double m_hardwareMs = 0.0;
   bool m_stalled = false;
   mutable std::mutex m_frameMutex;
   FrameState m_frameState[kFrameBuffers] = {};

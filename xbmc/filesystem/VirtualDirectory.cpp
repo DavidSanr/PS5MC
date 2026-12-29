@@ -66,11 +66,22 @@ bool CVirtualDirectory::GetDirectory(const CURL& url, CFileItemList &items, bool
   if (!strPath.empty() && strPath != "files://")
   {
     CURL realURL = URIUtils::SubstitutePath(url);
-    if (!m_pDir)
-      m_pDir.reset(CDirectoryFactory::Create(realURL));
-    bool ret = CDirectory::GetDirectory(strPath, m_pDir, items, m_strFileMask, flags);
+    std::shared_ptr<IDirectory> dir;
+    {
+      std::lock_guard lock(m_dirMutex);
+      // While a slow directory loads, the busy dialog keeps the GUI running and
+      // the same window can start another one: do not share its implementation.
+      if (!m_pDir || m_pDir.use_count() > 1)
+        m_pDir.reset(CDirectoryFactory::Create(realURL));
+      dir = m_pDir;
+    }
+    bool ret = CDirectory::GetDirectory(strPath, dir, items, m_strFileMask, flags);
     if (!keepImpl)
-      m_pDir.reset();
+    {
+      std::lock_guard lock(m_dirMutex);
+      if (m_pDir == dir)
+        m_pDir.reset();
+    }
     return ret;
   }
 
@@ -90,8 +101,8 @@ bool CVirtualDirectory::GetDirectory(const CURL& url, CFileItemList &items, bool
 
 void CVirtualDirectory::CancelDirectory()
 {
-  if (m_pDir)
-    m_pDir->CancelDirectory();
+  if (const std::shared_ptr<IDirectory> dir = GetDirImpl())
+    dir->CancelDirectory();
 }
 
 /*!

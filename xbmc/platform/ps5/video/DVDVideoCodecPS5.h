@@ -78,8 +78,15 @@ public:
   }
   bool GetCodecStats(double& pts, int& droppedFrames, int& skippedPics) override
   {
-    return m_software ? m_software->GetCodecStats(pts, droppedFrames, skippedPics)
-                      : CDVDVideoCodec::GetCodecStats(pts, droppedFrames, skippedPics);
+    if (m_software)
+      return m_software->GetCodecStats(pts, droppedFrames, skippedPics);
+    if (m_droppedLate == 0)
+      return CDVDVideoCodec::GetCodecStats(pts, droppedFrames, skippedPics);
+    pts = m_droppedPts;
+    droppedFrames = m_droppedLate;
+    skippedPics = -1;
+    m_droppedLate = 0;
+    return true;
   }
 
 private:
@@ -208,6 +215,13 @@ private:
   // first non-RASL picture.
   bool m_skipRasl = false;
   static bool HevcAccessUnitIsRasl(const uint8_t* data, size_t size);
+  // Pictures no other picture refers to: when Kodi is late, these are not
+  // decoded at all, which is the only way to catch up with the audio.
+  bool IsDisposable(const uint8_t* data, size_t size);
+  unsigned m_maxTemporalId = 0;  // HEVC: highest sub-layer seen
+  int m_droppedLate = 0;         // not yet reported through GetCodecStats
+  double m_droppedPts = 0.0;
+  unsigned m_streamDropped = 0;
   // VP9: show flags of access units whose picture has not come out yet (with
   // frames in flight, a picture belongs to an earlier access unit)
   std::deque<bool> m_vp9PendingShown;
@@ -226,6 +240,7 @@ private:
   std::chrono::steady_clock::time_point m_decodeWindow{};
   double m_decodeTotalMs = 0.0;
   double m_decodeMaxMs = 0.0;
+  double m_decodeHardwareMs = 0.0; // of m_decodeTotalMs, inside the decoder
   unsigned m_decodeCount = 0;
   bool m_alignmentKnown = false;
   unsigned m_alignmentSamples = 0; // pictures sampled without a decision

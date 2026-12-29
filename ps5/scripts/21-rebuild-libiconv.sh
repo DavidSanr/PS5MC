@@ -64,13 +64,14 @@ echo "==> verifying CP437 is now in $LA"
 # (cp437_mbtowc / cp437_wctomb). Check the archive directly; fall back to
 # nm on the extracted iconv.o if the toolchain nm can't index the .a.
 have_cp437=0
-if $NM "$LA" 2>/dev/null | grep -qi "cp437_mbtowc"; then
+# (no "grep -q": it stops reading early and pipefail then reports nm's SIGPIPE)
+if $NM "$LA" 2>/dev/null | grep -i "cp437_mbtowc" >/dev/null; then
   have_cp437=1
 else
-  tmpd="$(mktemp -d)"; ( cd "$tmpd" && "$AR" x "$LA" iconv.o 2>/dev/null ) || true
-  if [ -f "$tmpd/iconv.o" ] && $NM "$tmpd/iconv.o" 2>/dev/null | grep -qi "cp437_mbtowc"; then
+  tmpd="$(mktemp -d)"; ( cd "$tmpd" && "${AR:-ar}" x "$LA" iconv.o 2>/dev/null ) || true
+  if [ -f "$tmpd/iconv.o" ] && $NM "$tmpd/iconv.o" 2>/dev/null | grep -i "cp437_mbtowc" >/dev/null; then
     have_cp437=1
-  elif [ -f "$tmpd/iconv.o" ] && strings "$tmpd/iconv.o" | grep -qx "csPC8CodePage437"; then
+  elif [ -f "$tmpd/iconv.o" ] && strings "$tmpd/iconv.o" | grep -x "csPC8CodePage437" >/dev/null; then
     have_cp437=1   # unambiguous CP437-only alias string
   fi
   rm -rf "$tmpd"

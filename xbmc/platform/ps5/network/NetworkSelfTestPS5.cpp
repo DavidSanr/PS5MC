@@ -117,7 +117,7 @@ void CloseIdlePair(IdlePair& p)
   p = IdlePair{};
 }
 
-bool MakeIdlePair(IdlePair& p, std::string& error)
+bool MakeIdlePair(IdlePair& p, std::string& error, int clientFlags = 0)
 {
   p.listener = socket(AF_INET, SOCK_STREAM, 0);
   if (p.listener < 0)
@@ -136,8 +136,10 @@ bool MakeIdlePair(IdlePair& p, std::string& error)
     error = "listen on loopback " + Errno();
     return false;
   }
-  p.client = socket(AF_INET, SOCK_STREAM, 0);
-  if (p.client < 0 || connect(p.client, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0)
+  p.client = socket(AF_INET, SOCK_STREAM | clientFlags, 0);
+  if (p.client < 0 ||
+      (connect(p.client, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 &&
+       errno != EINPROGRESS))
   {
     error = "connect on loopback " + Errno();
     return false;
@@ -214,6 +216,21 @@ void SocketChecks()
     CLog::Log(LOGINFO, "{}: sockets: fcntl(O_NONBLOCK) {}, flags read back {}, idle {} -> {}", kTag,
               setText, (after >= 0 && (after & O_NONBLOCK)) ? "with O_NONBLOCK" : "WITHOUT O_NONBLOCK",
               recvText, fcntlWorks ? "non-blocking" : "BLOCKED");
+    CloseIdlePair(p);
+  }
+
+  // a2) socket(SOCK_NONBLOCK), without fcntl: how curl creates its sockets
+  {
+    IdlePair p;
+    bool flagWorks = false;
+    if (MakeIdlePair(p, error, SOCK_NONBLOCK))
+    {
+      const std::string recvText = TimedRecv(p, 0, flagWorks);
+      CLog::Log(LOGINFO, "{}: sockets: socket(SOCK_NONBLOCK), idle {} -> {}", kTag, recvText,
+                flagWorks ? "non-blocking" : "BLOCKED");
+    }
+    else
+      CLog::Log(LOGWARNING, "{}: sockets: socket(SOCK_NONBLOCK) pair failed ({})", kTag, error);
     CloseIdlePair(p);
   }
 

@@ -154,6 +154,10 @@ bool CHdrOutputPS5::CreatePackProgram()
   }
   m_packTexLoc = glGetUniformLocation(m_packProgram, "tex");
   const GLfloat quad[] = {-1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f};
+  // Kodi's core-profile rendering keeps its own vertex array bound: restore it.
+  // Without one, every later draw fails and the screen stays black.
+  GLint previousVao = 0;
+  glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &previousVao);
   glGenVertexArrays(1, &m_packVao);
   glGenBuffers(1, &m_packVbo);
   glBindVertexArray(m_packVao);
@@ -161,7 +165,7 @@ bool CHdrOutputPS5::CreatePackProgram()
   glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
   glEnableVertexAttribArray(0);
   glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
-  glBindVertexArray(0);
+  glBindVertexArray(static_cast<GLuint>(previousVao));
   glBindBuffer(GL_ARRAY_BUFFER, 0);
   return true;
 }
