@@ -201,6 +201,7 @@ bool CDVDVideoCodecPS5::Open(CDVDStreamInfo& hints, CDVDCodecOptions& options)
     return false;
   }
   m_hints = hints;
+  m_codec = codec;
   BuildParameterSets(hints);
   RefreshContainerSets();
   if (m_hevc && ParameterSetsUseTiles())
@@ -454,7 +455,8 @@ bool CDVDVideoCodecPS5::AddData(const DemuxPacket& packet)
     return false;
   }
 
-  if (m_hardwareTooSlow && packet.recoveryPoint && LeaveSlowHardware())
+  if (m_hardwareTooSlow && IsKeyframe(packet.pData, static_cast<size_t>(packet.iSize)) &&
+      LeaveSlowHardware())
     return m_software->AddData(packet);
 
   if ((m_codecControlFlags & DVD_CODEC_CTRL_DROP_ANY) && m_picturesOut > 0 &&
@@ -708,7 +710,8 @@ bool CDVDVideoCodecPS5::DecodeOne(const uint8_t* data, size_t size)
     // file in software instead of stuttering through repeated resyncs.
     if (m_picturesOut > 0 && m_errorsInRow >= kErrorsBeforeResync)
     {
-      if (++m_midStreamResets > kMaxMidStreamResets)
+      // a deeper pipeline that keeps failing is given up sooner
+      if (++m_midStreamResets > (m_decoder->PipelineDepth() > 1 ? 2 : kMaxMidStreamResets))
       {
         CLog::Log(LOGWARNING,
                   "CDVDVideoCodecPS5: {} failed resyncs on {}; continuing in software",
@@ -1257,8 +1260,30 @@ void CDVDVideoCodecPS5::CheckDecodeSpeed()
   m_hardwareTooSlow = true;
   CLog::Log(LOGWARNING,
             "CDVDVideoCodecPS5: {} takes the hardware {:.1f} ms per picture, {:.1f} ms are "
-            "available: software decoding from the next keyframe on",
+            "available: changing the decoder at the next keyframe",
             m_streamName, average, period);
+}
+
+bool CDVDVideoCodecPS5::OpenDeepPipeline()
+{
+  constexpr unsigned kDepth = 3;
+  if (m_vp9 || m_decoder->PipelineDepth() >= kDepth)
+    return false;
+  auto deeper = std::make_shared<CVideoDec2>();
+  deeper->SetPooled(m_zeroCopy);
+  deeper->SetPipelineDepth(kDepth);
+  std::string error;
+  if (!deeper->Open(m_codec, m_hints.width, m_hints.height, error, false, m_hints.level))
+  {
+    CLog::Log(LOGWARNING, "CDVDVideoCodecPS5: no hardware decoder at pipeline depth {} ({})",
+              kDepth, error);
+    return false;
+  }
+  // pictures still shown keep the old decoder's memory until they are released
+  m_decoder = std::move(deeper);
+  CLog::Log(LOGWARNING, "CDVDVideoCodecPS5: continuing {} in hardware at pipeline depth {}",
+            m_streamName, kDepth);
+  return true;
 }
 
 bool CDVDVideoCodecPS5::LeaveSlowHardware()
@@ -1269,13 +1294,20 @@ bool CDVDVideoCodecPS5::LeaveSlowHardware()
   while (m_decoder->HasFreeFrame() && m_decoder->Flush(&picture))
     Keep(picture);
   LogStreamSummary();
-  m_streamDecodes = 0;
-  if (SwitchToSoftware())
-    return true;
-  // no second try: the hardware goes on from this keyframe
-  m_softwareRefused = true;
-  m_decoder->Reset();
+  m_streamStart = std::chrono::steady_clock::now();
+  m_streamDecodes = m_streamOverBudget = m_streamDropped = 0;
+  m_streamDecodeMs = m_streamMaxMs = 0.0;
+  m_midStreamResets = 0;
+  if (!OpenDeepPipeline())
+  {
+    if (SwitchToSoftware())
+      return true;
+    m_softwareRefused = true; // no second try: the hardware goes on
+    m_decoder->Reset();
+  }
   m_pts.clear();
+  m_errorsInRow = 0;
+  m_trace = 30;
   m_skipRasl = m_hevc;
   m_prependParameterSets = !m_parameterSets.empty();
   return false;
@@ -1481,6 +1513,22 @@ void CDVDVideoCodecPS5::BufferForReplay(const DemuxPacket& packet)
   m_replay.push_back(ReplayPacket{std::vector<uint8_t>(packet.pData, packet.pData + size),
                                   packet.pts, packet.dts, packet.recoveryPoint});
   m_replayBytes += size;
+}
+
+bool CDVDVideoCodecPS5::IsKeyframe(const uint8_t* data, size_t size) const
+{
+  std::vector<NalRef> nals = SplitLengthPrefixed(data, size);
+  if (nals.empty())
+    nals = SplitAnnexB(data, size);
+  for (const NalRef& nal : nals)
+  {
+    if (nal.n == 0)
+      continue;
+    const unsigned type = m_hevc ? (nal.p[0] >> 1) & 0x3f : nal.p[0] & 0x1f;
+    if (m_hevc ? type <= 31 : type >= 1 && type <= 5) // the first slice decides
+      return m_hevc ? type >= 16 && type <= 23 : type == 5;
+  }
+  return false;
 }
 
 bool CDVDVideoCodecPS5::IsDisposable(const uint8_t* data, size_t size)

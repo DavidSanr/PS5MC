@@ -13,7 +13,6 @@
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -215,34 +214,6 @@ int32_t CVideoDec2::LoadModule()
   return result;
 }
 
-namespace
-{
-// kodi-debug, once: which deeper pipelines the decoder's own query accepts for
-// this stream. It only asks for memory sizes; nothing is allocated or created.
-void LogDeeperPipelines(const sceVideodec2DecoderConfig& used)
-{
-  static bool logged = false;
-  if (logged || !std::getenv("KODI_PS5_DEBUG"))
-    return;
-  logged = true;
-  for (const uint32_t depth : {2u, 3u, 4u})
-    for (const int32_t dpb : {16, 8, 6})
-    {
-      sceVideodec2DecoderConfig config = used;
-      config.pipelineDepth = depth;
-      config.maxDpbFrames = dpb;
-      sceVideodec2DecoderMemory memory{};
-      memory.size = sizeof(memory);
-      const int32_t rc = sceVideodec2QueryDecoderMemoryInfo(&config, &memory);
-      Log("[kodi-ps5] videodec2: pipeline depth %u with %d reference frames: 0x%x, cpu=%llx "
-          "gpu=%llx shared=%llx\n",
-          depth, dpb, static_cast<unsigned>(rc), static_cast<unsigned long long>(memory.cpuSize),
-          static_cast<unsigned long long>(memory.gpuSize),
-          static_cast<unsigned long long>(memory.cpuGpuSize));
-    }
-}
-} // namespace
-
 bool CVideoDec2::Open(VideoDec2Codec codec, int width, int height, std::string& error,
                      bool interlaced, int streamLevel)
 {
@@ -310,13 +281,11 @@ bool CVideoDec2::Open(VideoDec2Codec codec, int width, int height, std::string& 
   // VP9 surfaces are exactly the frame size (the research's proven modes)
   config.maxHeight = vp9 ? (uhd ? 2160 : 1080) : (uhd ? 2176 : 1088);
   config.maxDpbFrames = 16;
-  // Pipeline depth 1: the decode call returns the picture of the access unit
-  // it was given, complete. Deeper pipelines (2 and 4, traced on hardware)
-  // produce black pictures for about a second after every reset - the
-  // decoder decodes without error but against nothing, whatever keyframe or
-  // parameter sets it is given - and 10-bit decoders refuse them outright
-  // (0x811d0111). Real time at 4K60 is therefore the decoder's own job.
-  config.pipelineDepth = 1;
+  // At depth 1 the decode call returns the picture of the access unit it was
+  // given, complete. Deeper, it works on several at once and returns an earlier
+  // one, or none: faster, but black pictures for about a second after a reset
+  // were seen at depths 2 and 4 with a single input buffer.
+  config.pipelineDepth = m_pipelineDepth;
   config.computeQueue = reinterpret_cast<uint64_t>(m_computeQueue);
   config.cpuAffinity = 0x3f;
   config.cpuPriority = 700;
@@ -385,9 +354,6 @@ bool CVideoDec2::Open(VideoDec2Codec codec, int width, int height, std::string& 
       static_cast<unsigned long long>(memory.cpuGpuSize),
       static_cast<unsigned long long>(memory.maxFrameSize));
 
-  if (uhd && m_tenBit && !vp9 && !h264)
-    LogDeeperPipelines(config);
-
   m_cpuWorkspaceSize = Align16k(memory.cpuSize);
   if (m_cpuWorkspaceSize)
   {
@@ -434,7 +400,7 @@ bool CVideoDec2::Open(VideoDec2Codec codec, int width, int height, std::string& 
   }
 
   m_inputSize = kInputSlot;
-  if (!AllocateDirect(m_inputSize, kProtGpu, m_inputMemory, error))
+  if (!AllocateDirect(m_inputSize * InputSlots(), kProtGpu, m_inputMemory, error))
     return false;
   m_frameSize = Align16k(memory.maxFrameSize);
   if (!AllocateDirect(m_frameSize * kFrameBuffers, kProtGpu, m_frameMemory, error))
@@ -504,6 +470,7 @@ void CVideoDec2::Close()
   m_cpuWorkspace = nullptr;
   m_cpuWorkspaceSize = 0;
   m_nextFrame = 0;
+  m_nextInput = 0;
   if (traced)
     Log("[ps5vdec] decoder %llu: closed, memory released (%lld ms)\n",
         static_cast<unsigned long long>(m_instance), elapsed());
@@ -641,11 +608,14 @@ bool CVideoDec2::Decode(const uint8_t* au, size_t size, bool& gotPicture,
     }
     return true;
   }
-  std::memcpy(m_inputMemory.address, au, size);
+  uint8_t* inputBuffer =
+      static_cast<uint8_t*>(m_inputMemory.address) + m_nextInput * m_inputSize;
+  m_nextInput = (m_nextInput + 1) % InputSlots();
+  std::memcpy(inputBuffer, au, size);
 
   sceVideodec2Input input{};
   input.size = sizeof(input);
-  input.au = m_inputMemory.address;
+  input.au = inputBuffer;
   input.auSize = size;
   input.pts = 0;
   input.dts = UINT64_MAX;

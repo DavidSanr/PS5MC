@@ -74,6 +74,9 @@ public:
   void SetCpuReads(bool reads) { m_cpuReads = reads; }
   // time the last Decode spent inside the system's decoder
   double HardwareMs() const { return m_hardwareMs; }
+  // How many access units the decoder works on at once. Set before Open.
+  void SetPipelineDepth(unsigned depth) { m_pipelineDepth = depth; }
+  unsigned PipelineDepth() const { return m_pipelineDepth; }
   // pooled mode: Decode found no free frame; the access unit was not consumed
   bool Stalled() const { return m_stalled; }
   // pooled mode: Kodi no longer shows the picture in this frame (any thread)
@@ -135,6 +138,10 @@ private:
   size_t m_inputSize = 0;
   size_t m_frameSize = 0;
   unsigned m_nextFrame = 0;
+  unsigned m_pipelineDepth = 1;
+  unsigned m_nextInput = 0;
+  // an access unit must stay untouched while the decoder works on it
+  unsigned InputSlots() const { return m_pipelineDepth > 1 ? m_pipelineDepth + 1 : 1; }
 
   // pooled mode: who holds each frame
   enum class FrameState

@@ -139,10 +139,14 @@ private:
   bool RunRecovery();
   bool SwitchToSoftware();
   // The hardware decodes one picture at a time, and some 4K films take it
-  // longer than a frame period each: those continue on the CPU, from the next
-  // keyframe on.
+  // longer than a frame period each. From the next keyframe on, those continue
+  // with several pictures in the decoder at once, and if that does not keep up
+  // either, on the CPU.
   void CheckDecodeSpeed();
-  bool LeaveSlowHardware();
+  bool LeaveSlowHardware(); // true: decoding in software now
+  bool OpenDeepPipeline();
+  bool IsKeyframe(const uint8_t* data, size_t size) const;
+  KODI::PLATFORM::PS5::VideoDec2Codec m_codec{};
   bool m_hardwareTooSlow = false;
   bool m_softwareRefused = false;
   double m_speedMs = 0.0; // decode time of the current check
