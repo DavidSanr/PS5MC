@@ -137,6 +137,7 @@ protected:
   bool m_vblankClockUnreliable{false};
   bool m_highRefreshAvailable{false}; // fixed 119.88 Hz offered: only without a VRR link
   bool m_highRefreshActive{false};
+  bool m_highRefreshStays{false}; // the system did not return to its own rate
 
   // VRR modes offered to Kodi: the lowest multiple of common frame rates
   // within the PS5's VRR range (48-120 Hz)

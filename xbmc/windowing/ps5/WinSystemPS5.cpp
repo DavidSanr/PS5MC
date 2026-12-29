@@ -214,7 +214,10 @@ bool CWinSystemPS5::SetHighRefresh(bool enable)
     SetOutputMode(kOutputModeDefault);
     m_highRefreshAvailable = false; // not again in this session
   }
-  m_highRefreshActive = enable && ok;
+  // Not a VRR link, although it reports the same rate: presentation has to
+  // follow the 119.88 Hz until the system changes it.
+  m_highRefreshStays = !enable && hz > 100.0f;
+  m_highRefreshActive = (enable && ok) || m_highRefreshStays;
   m_vblankClockUnreliable = false;
   m_fRefreshRate = m_outputRefresh = m_highRefreshActive      ? kHighRefreshRate
                                      : m_systemRefresh > 0.0f ? m_systemRefresh
@@ -224,8 +227,9 @@ bool CWinSystemPS5::SetHighRefresh(bool enable)
 
 float CWinSystemPS5::SwitchOutputRate(const RESOLUTION_INFO& res)
 {
-  const bool wantHigh = m_highRefreshAvailable &&
-                        res.strMode.find(kHighRefreshModeTag) != std::string::npos;
+  const bool wantHigh =
+      m_highRefreshStays || (m_highRefreshAvailable &&
+                             res.strMode.find(kHighRefreshModeTag) != std::string::npos);
   if (wantHigh != m_highRefreshActive)
     SetHighRefresh(wantHigh);
   if (m_highRefreshActive)
@@ -277,11 +281,17 @@ void CWinSystemPS5::RefreshLinkState()
   // it) at a moment of its own choosing, so this is re-read before every
   // mode decision and every 2 seconds while presenting; the VRR modes are
   // offered exactly while the link exists.
-  if (m_highRefreshActive)
-    return; // ~120 Hz here is our own fixed output
   const float hz = KODI::PLATFORM::PS5::QueryRefreshRate();
   if (hz <= 0.0f)
     return;
+  if (m_highRefreshActive)
+  {
+    if (hz > 100.0f || !m_highRefreshStays)
+      return; // ~120 Hz here is our own fixed output
+    m_highRefreshStays = m_highRefreshActive = false;
+    m_systemRefresh = m_fRefreshRate = m_outputRefresh = hz;
+    CLog::Log(LOGINFO, "CWinSystemPS5: the output is back at {:.3f} Hz", hz);
+  }
   const bool link = hz > 100.0f;
   if (link == m_linkIsVrr)
     return;
@@ -321,7 +331,7 @@ void CWinSystemPS5::RestoreOutputMode()
   const int rc = KODI::PLATFORM::PS5::SetOutputMode(KODI::PLATFORM::PS5::kOutputModeDefault);
   CLog::Log(rc == 0 ? LOGINFO : LOGWARNING, "CWinSystemPS5: restored the system output mode ({:#x})",
             static_cast<uint32_t>(rc));
-  m_highRefreshActive = false;
+  m_highRefreshStays = m_highRefreshActive = false;
   m_vrrActive = false;
   m_vrrTargetHz = 0.0f;
 }
