@@ -61,6 +61,7 @@ private:
   using FrameKey = std::tuple<uint64_t, const void*, unsigned, unsigned, unsigned>; // decoder, data, pitch, rows, bits
   std::map<FrameKey, FrameTextures> m_frames;
   GLsync m_fences[NUM_BUFFERS] = {};
+  int m_lastShown = -1; // buffer of the frame on screen
   using ImageTargetTexture2D = void (*)(GLenum target, void* image);
   ImageTargetTexture2D m_imageTargetTexture2D = nullptr;
   bool m_failureLogged = false;

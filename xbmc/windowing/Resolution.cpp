@@ -145,8 +145,9 @@ void CResolutionUtils::FindResolutionFromWhitelist(float fps, int width, int hei
   // a VRR mode ("(PS5 VRR)", registered by the window system) whenever Kodi
   // asks for its best mode - "Adjust display refresh rate" not Off: the lowest
   // multiple of its frame rate reaching the PS5's VRR minimum of 48 Hz (23.976
-  // -> 71.928, 24 -> 48, 25 -> 50, 29.97 -> 59.94), up to 120 Hz. Otherwise
-  // the system rate; fixed-rate modes other than the desktop are never chosen.
+  // -> 71.928, 24 -> 48, 25 -> 50, 29.97 -> 59.94), up to 120 Hz. Without VRR,
+  // 23.976/24 fps gets the fixed "(PS5 120 Hz)" mode if there is one: 5
+  // refreshes per frame. Otherwise the system rate.
   // "Sync playback to display" plays no part in this.
   {
     const RESOLUTION_INFO desktop =
@@ -160,17 +161,17 @@ void CResolutionUtils::FindResolutionFromWhitelist(float fps, int width, int hei
       while (fps * multiple < 48.0f)
         ++multiple;
       const float target = fps * multiple;
-      if (target <= 120.5f)
+      // the closest mode of a kind within 0.15% (30 fps -> 60, not 59.94)
+      const auto closest = [&desktop](const char* tag, float hz)
       {
-        // the closest "(PS5 VRR)" mode within 0.15% (30 fps -> 60, not 59.94)
         int best = -1;
         float bestDiff = 0.0f;
         for (int i = RES_CUSTOM; i < static_cast<int>(CDisplaySettings::GetInstance().ResolutionInfoSize()); ++i)
         {
           const RESOLUTION_INFO info =
               CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo(static_cast<RESOLUTION>(i));
-          const float diff = std::abs(info.fRefreshRate - target);
-          if (info.strMode.find("(PS5 VRR)") != std::string::npos &&
+          const float diff = std::abs(info.fRefreshRate - hz);
+          if (info.strMode.find(tag) != std::string::npos &&
               info.iScreenWidth == desktop.iScreenWidth &&
               info.iScreenHeight == desktop.iScreenHeight && diff <= 0.0015f * info.fRefreshRate &&
               (best < 0 || diff < bestDiff))
@@ -179,9 +180,21 @@ void CResolutionUtils::FindResolutionFromWhitelist(float fps, int width, int hei
             bestDiff = diff;
           }
         }
-        if (best >= 0)
+        return best;
+      };
+      if (target <= 120.5f)
+      {
+        if (const int best = closest("(PS5 VRR)", target); best >= 0)
         {
           CLog::Log(LOGINFO, "[PS5] {} fps: VRR at {}x = {} ({})", fps, multiple,
+                    CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo(static_cast<RESOLUTION>(best)).strMode,
+                    best);
+          resolution = static_cast<RESOLUTION>(best);
+          return;
+        }
+        if (const int best = closest("(PS5 120 Hz)", fps * 5); best >= 0)
+        {
+          CLog::Log(LOGINFO, "[PS5] {} fps: no VRR: 5x = {} ({})", fps,
                     CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo(static_cast<RESOLUTION>(best)).strMode,
                     best);
           resolution = static_cast<RESOLUTION>(best);

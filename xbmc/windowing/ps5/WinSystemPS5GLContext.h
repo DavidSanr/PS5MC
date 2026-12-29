@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <cstdlib>
 
@@ -112,6 +113,16 @@ private:
   unsigned m_statGuiFrames = 0;
   double m_statRenderMs = 0.0;
   double m_statRenderMaxMs = 0.0;
+
+  // How long each video frame stays on screen, logged when the video ends or
+  // pauses: uneven counts are visible judder
+  void TrackCadence();
+  unsigned m_cadenceShown = 0;
+  std::chrono::steady_clock::time_point m_cadenceLast{};
+  unsigned m_cadenceFrames = 0;
+  double m_cadenceTotalMs = 0.0;
+  double m_cadenceMaxMs = 0.0;
+  std::array<unsigned, 12> m_cadenceRefreshes{};
 
   bool CreateContext();
   void QueryOutputGeometry();

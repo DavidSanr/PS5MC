@@ -20,6 +20,7 @@ struct VideoFrameStats
 {
   std::atomic<unsigned> decoded{0};
   std::atomic<unsigned> presented{0};
+  std::atomic<unsigned> shown{0}; // different frames presented
 };
 VideoFrameStats& ps5_video_frame_stats();
 } // namespace KODI::PLATFORM::PS5

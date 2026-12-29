@@ -152,7 +152,8 @@ decide the output:
 
 | PS5 **VRR** | Kodi *Adjust display refresh rate* | Menus | During a video |
 | --- | --- | --- | --- |
-| Off | any | 59.94 Hz fixed | 59.94 Hz fixed |
+| Off | Off | 59.94 Hz fixed | 59.94 Hz fixed |
+| Off | any other | 59.94 Hz fixed | **119.88 Hz fixed** for 23.976/24 fps, each frame 5×, if the TV takes 4K at 120 Hz; else 59.94 Hz |
 | On | Off | 60 Hz (paced on the VRR link) | 60 Hz |
 | On | **On start/stop** | 60 Hz | **VRR at the video's rate** until it stops, also with the menus on top |
 | On | **Always** | 60 Hz | **VRR at the video's rate** while it is fullscreen; 60 Hz with the menus on top |

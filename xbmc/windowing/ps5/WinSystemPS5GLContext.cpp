@@ -17,6 +17,7 @@
 #include "cores/VideoPlayer/DVDCodecs/DVDFactoryCodec.h"
 #include "cores/VideoPlayer/VideoRenderers/LinuxRendererGL.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderFactory.h"
+#include "utils/StringUtils.h"
 #include "utils/log.h"
 #include "windowing/WindowSystemFactory.h"
 
@@ -317,6 +318,42 @@ void CWinSystemPS5GLContext::CompositeGui()
 }
 #endif // PS5_KODI_MAJOR >= 22
 
+void CWinSystemPS5GLContext::TrackCadence()
+{
+  const auto now = std::chrono::steady_clock::now();
+  const unsigned shown =
+      KODI::PLATFORM::PS5::ps5_video_frame_stats().shown.load(std::memory_order_relaxed);
+  const double ms = std::chrono::duration<double, std::milli>(now - m_cadenceLast).count();
+  if (shown != m_cadenceShown)
+  {
+    m_cadenceShown = shown;
+    m_cadenceLast = now;
+    if (ms > 1000.0)
+      return; // the first frame, or the first one after a pause
+    ++m_cadenceFrames;
+    m_cadenceTotalMs += ms;
+    m_cadenceMaxMs = std::max(m_cadenceMaxMs, ms);
+    const auto refreshes = static_cast<size_t>(std::lround(ms * OutputRefreshRate() / 1000.0));
+    ++m_cadenceRefreshes[std::min(refreshes, m_cadenceRefreshes.size() - 1)];
+  }
+  else if (m_cadenceFrames > 0 && ms > 2000.0)
+  {
+    std::string counts;
+    for (size_t i = 0; i < m_cadenceRefreshes.size(); ++i)
+      if (m_cadenceRefreshes[i])
+        counts += StringUtils::Format(" {}{}: {}", i, i + 1 == m_cadenceRefreshes.size() ? "+" : "",
+                                      m_cadenceRefreshes[i]);
+    CLog::Log(LOGINFO,
+              "CWinSystemPS5: cadence: {} video frames, {:.2f} ms average, {:.1f} ms longest; "
+              "frames by refreshes on screen:{} ({:.3f} Hz, {})",
+              m_cadenceFrames, m_cadenceTotalMs / m_cadenceFrames, m_cadenceMaxMs, counts,
+              OutputRefreshRate(), VrrTargetRate() > 0.0f ? "VRR link" : "fixed");
+    m_cadenceFrames = 0;
+    m_cadenceTotalMs = m_cadenceMaxMs = 0.0;
+    m_cadenceRefreshes.fill(0);
+  }
+}
+
 void CWinSystemPS5GLContext::PresentRender(bool rendered, bool videoLayer)
 {
   if (!m_bRenderCreated)
@@ -437,4 +474,5 @@ void CWinSystemPS5GLContext::PresentRender(bool rendered, bool videoLayer)
     // Nothing changed this frame: yield instead of spinning a core.
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
+  TrackCadence();
 }

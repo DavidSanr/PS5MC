@@ -240,6 +240,11 @@ void CRendererPS5::AfterRenderHook(int idx)
 {
   // a frame has been drawn for this buffer: counts as presented
   ps5_video_frame_stats().presented.fetch_add(1, std::memory_order_relaxed);
+  if (idx != m_lastShown)
+  {
+    m_lastShown = idx;
+    ps5_video_frame_stats().shown.fetch_add(1, std::memory_order_relaxed);
+  }
 
   if (glIsSync(m_fences[idx]))
     glDeleteSync(m_fences[idx]);

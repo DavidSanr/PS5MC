@@ -67,9 +67,10 @@ public:
   // refresh rate" when the system can do VRR for this title.
   void DetectOutputModes();
 
-  // Kodi selected a display mode: the desktop mode (the system rate) or one of
-  // the "(PS5 VRR)" modes, which Kodi requests for a video through "Adjust
-  // display refresh rate" (any setting but Off). Returns the rate in effect.
+  // Kodi selected a display mode: the desktop mode (the system rate), one of
+  // the "(PS5 VRR)" modes or the fixed "(PS5 120 Hz)" one, which Kodi requests
+  // for a video through "Adjust display refresh rate" (any setting but Off).
+  // Returns the rate in effect.
   float SwitchOutputRate(const RESOLUTION_INFO& res);
 
   // Back to the system's own mode (on exit).
@@ -108,6 +109,10 @@ protected:
   void OnLostDevice();
   void OnResetDevice();
 
+  // Switches the fixed 119.88 Hz output on or off and waits until the system
+  // reports the new rate. False if it does not: the system mode is back then.
+  bool SetHighRefresh(bool enable);
+
   // Output geometry. Kodi registers its resolutions before the window (and
   // the EGL surface) exists, so start from the GL SDK's build profile - the
   // size its surface will have - and refine from the surface afterwards.
@@ -130,11 +135,16 @@ protected:
   bool m_linkIsVrr{false};     // the system runs the title on a VRR link (PS5 VRR setting)
   float m_vrrTargetHz{0.0f};
   bool m_vblankClockUnreliable{false};
+  bool m_highRefreshAvailable{false}; // fixed 119.88 Hz offered: only without a VRR link
+  bool m_highRefreshActive{false};
 
   // VRR modes offered to Kodi: the lowest multiple of common frame rates
   // within the PS5's VRR range (48-120 Hz)
   static constexpr float kVrrRates[] = {48.0f, 50.0f, 59.94f, 60.0f, 71.928f};
   static constexpr const char* kVrrModeTag = "(PS5 VRR)";
+  // Fixed output for 23.976/24 fps without VRR: each frame for 5 refreshes
+  static constexpr float kHighRefreshRate = 119.88f;
+  static constexpr const char* kHighRefreshModeTag = "(PS5 120 Hz)";
 
   CCriticalSection m_resourceSection;
   std::vector<IDispResource*> m_resources;
