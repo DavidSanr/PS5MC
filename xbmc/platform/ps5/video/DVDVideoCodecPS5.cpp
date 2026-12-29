@@ -186,6 +186,9 @@ bool CDVDVideoCodecPS5::Open(CDVDStreamInfo& hints, CDVDCodecOptions& options)
   m_streamDecodes = 0;
   m_streamDecodeMs = m_streamMaxMs = 0.0;
   m_streamOverBudget = 0;
+  m_streamDropped = 0;
+  m_droppedLate = 0;
+  m_maxTemporalId = 0;
   m_options = options;
   if (!m_decoder->Open(codec, hints.width, hints.height, error, interlaced, hints.level))
   {
@@ -448,6 +451,15 @@ bool CDVDVideoCodecPS5::AddData(const DemuxPacket& packet)
     return false;
   }
 
+  if ((m_codecControlFlags & DVD_CODEC_CTRL_DROP_ANY) && m_picturesOut > 0 &&
+      IsDisposable(packet.pData, static_cast<size_t>(packet.iSize)))
+  {
+    ++m_streamDropped;
+    ++m_droppedLate;
+    m_droppedPts = packet.pts != DVD_NOPTS_VALUE ? packet.pts : packet.dts;
+    return true;
+  }
+
   BufferForReplay(packet);
   const bool ok = FeedHardware(packet);
   if (m_recoveryPending)
@@ -655,6 +667,9 @@ bool CDVDVideoCodecPS5::DecodeOne(const uint8_t* data, size_t size)
     data = withoutInjected.data();
     size = withoutInjected.size();
   }
+  // zero-copy: the CPU reads only the first pictures and the traced ones
+  m_decoder->SetCpuReads(!m_zeroCopy || m_picturesOut == 0 || (m_tenBit && !m_alignmentKnown) ||
+                         (m_timeDecodes && m_trace > 0));
   bool gotPicture = false;
   const auto decodeStart = std::chrono::steady_clock::now();
   VideoDec2Picture picture;
@@ -726,18 +741,19 @@ bool CDVDVideoCodecPS5::DecodeOne(const uint8_t* data, size_t size)
     if (m_streamFps > 0.0f && ms > 1000.0 / static_cast<double>(m_streamFps))
       ++m_streamOverBudget;
     m_decodeTotalMs += ms;
+    m_decodeHardwareMs += m_decoder->HardwareMs();
     m_decodeMaxMs = std::max(m_decodeMaxMs, ms);
     ++m_decodeCount;
     if (m_decodeWindow.time_since_epoch().count() == 0)
       m_decodeWindow = now;
     else if (m_timeDecodes && now - m_decodeWindow >= std::chrono::seconds(5))
     {
-      CLog::Log(LOGINFO, "CDVDVideoCodecPS5 (kodi-debug): {} decodes in {:.1f} s, {:.1f} ms average, "
-                "{:.1f} ms longest",
+      CLog::Log(LOGINFO, "CDVDVideoCodecPS5 (kodi-debug): {} decodes in {:.1f} s, {:.1f} ms average "
+                "({:.1f} ms in the decoder), {:.1f} ms longest",
                 m_decodeCount, std::chrono::duration<double>(now - m_decodeWindow).count(),
-                m_decodeTotalMs / m_decodeCount, m_decodeMaxMs);
+                m_decodeTotalMs / m_decodeCount, m_decodeHardwareMs / m_decodeCount, m_decodeMaxMs);
       m_decodeWindow = now;
-      m_decodeTotalMs = m_decodeMaxMs = 0.0;
+      m_decodeTotalMs = m_decodeMaxMs = m_decodeHardwareMs = 0.0;
       m_decodeCount = 0;
     }
   }
@@ -815,11 +831,12 @@ void CDVDVideoCodecPS5::LogStreamSummary()
       std::chrono::duration<double>(std::chrono::steady_clock::now() - m_streamStart).count();
   CLog::Log(LOGINFO,
             "CDVDVideoCodecPS5: {} at {:.3f} fps, {}: {} pictures in {:.1f} s ({:.1f}/s), decode "
-            "{:.1f} ms average / {:.1f} ms longest, {} over one frame period{}",
+            "{:.1f} ms average / {:.1f} ms longest, {} over one frame period{}, "
+            "{} not decoded to catch up",
             m_streamName, m_streamFps, m_zeroCopy ? "zero-copy" : (m_deinterlace ? "bwdif" : "copy"),
             m_streamDecodes, seconds, seconds > 0.0 ? m_streamDecodes / seconds : 0.0,
             m_streamDecodeMs / m_streamDecodes, m_streamMaxMs, m_streamOverBudget,
-            m_streamOverBudget == 0 ? "" : " (would drop)");
+            m_streamOverBudget == 0 ? "" : " (would drop)", m_streamDropped);
 }
 
 bool CDVDVideoCodecPS5::RetryPending()
@@ -1113,6 +1130,7 @@ void CDVDVideoCodecPS5::ResetDecoderState()
   ClearQueue();
   m_pts.clear();
   m_skipRasl = m_hevc;
+  m_droppedLate = 0;
   m_prependParameterSets = !m_parameterSets.empty();
   m_trace = 30;
   m_decoder->Reset();
@@ -1404,6 +1422,44 @@ void CDVDVideoCodecPS5::BufferForReplay(const DemuxPacket& packet)
   m_replay.push_back(ReplayPacket{std::vector<uint8_t>(packet.pData, packet.pData + size),
                                   packet.pts, packet.dts, packet.recoveryPoint});
   m_replayBytes += size;
+}
+
+bool CDVDVideoCodecPS5::IsDisposable(const uint8_t* data, size_t size)
+{
+  if (m_vp9)
+    return false;
+  std::vector<NalRef> nals = SplitLengthPrefixed(data, size);
+  if (nals.empty())
+    nals = SplitAnnexB(data, size);
+  bool slice = false;
+  for (const NalRef& nal : nals)
+  {
+    if (nal.n < 2)
+      continue;
+    if (m_hevc)
+    {
+      const unsigned type = (nal.p[0] >> 1) & 0x3f;
+      if (type > 31)
+        continue; // no picture data
+      const unsigned temporalId = nal.p[1] & 0x7; // plus 1
+      m_maxTemporalId = std::max(m_maxTemporalId, temporalId);
+      // even types up to 14 (TRAIL_N, RASL_N...) are not referenced within
+      // their sub-layer, so only the highest one is free of any reference
+      if (type > 14 || (type & 1) || temporalId < m_maxTemporalId)
+        return false;
+      slice = true;
+    }
+    else
+    {
+      const unsigned type = nal.p[0] & 0x1f;
+      if (type < 1 || type > 5)
+        continue;
+      if (nal.p[0] & 0x60) // nal_ref_idc
+        return false;
+      slice = true;
+    }
+  }
+  return slice;
 }
 
 bool CDVDVideoCodecPS5::RunRecovery()

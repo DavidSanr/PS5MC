@@ -236,15 +236,24 @@ bool CRendererPS5::UploadTexture(int index)
   return true;
 }
 
+void CRendererPS5::RenderUpdate(
+    int index, int index2, bool clear, unsigned int flags, unsigned int alpha)
+{
+  // With a past frame Kodi draws that one and then the new one with an alpha
+  // that rounds to 0: only the past frame is visible, so draw just that one.
+  const int visible = index2 >= 0 ? index2 : index;
+  CLinuxRendererGL::RenderUpdate(visible, -1, clear, flags, alpha);
+  if (visible != m_lastShown)
+  {
+    m_lastShown = visible;
+    ps5_video_frame_stats().shown.fetch_add(1, std::memory_order_relaxed);
+  }
+}
+
 void CRendererPS5::AfterRenderHook(int idx)
 {
   // a frame has been drawn for this buffer: counts as presented
   ps5_video_frame_stats().presented.fetch_add(1, std::memory_order_relaxed);
-  if (idx != m_lastShown)
-  {
-    m_lastShown = idx;
-    ps5_video_frame_stats().shown.fetch_add(1, std::memory_order_relaxed);
-  }
 
   if (glIsSync(m_fences[idx]))
     glDeleteSync(m_fences[idx]);

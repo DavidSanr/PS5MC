@@ -36,6 +36,8 @@ public:
   void UnInit() override;
   void ReleaseBuffer(int idx) override;
   bool NeedBuffer(int idx) override;
+  void RenderUpdate(
+      int index, int index2, bool clear, unsigned int flags, unsigned int alpha) override;
 
 protected:
   bool LoadShadersHook() override { return false; }
