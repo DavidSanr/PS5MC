@@ -3,7 +3,7 @@ name: PS5 build
 on:
   workflow_dispatch:
   push:
-    branches: ['claude/**', 'ps5mc-*']
+    branches: ['ps5mc-*']
     paths:
       - '.github/workflows/ps5-build.yml'
       - 'cmake/**/ps5/**'
