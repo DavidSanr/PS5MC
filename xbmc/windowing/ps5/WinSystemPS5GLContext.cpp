@@ -333,7 +333,8 @@ void CWinSystemPS5GLContext::TrackCadence()
     ++m_cadenceFrames;
     m_cadenceTotalMs += ms;
     m_cadenceMaxMs = std::max(m_cadenceMaxMs, ms);
-    const auto refreshes = static_cast<size_t>(std::lround(ms * OutputRefreshRate() / 1000.0));
+    const auto refreshes = static_cast<size_t>(
+        std::lround(ms * static_cast<double>(OutputRefreshRate()) / 1000.0));
     ++m_cadenceRefreshes[std::min(refreshes, m_cadenceRefreshes.size() - 1)];
   }
   else if (m_cadenceFrames > 0 && ms > 2000.0)
