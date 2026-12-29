@@ -215,6 +215,34 @@ int32_t CVideoDec2::LoadModule()
   return result;
 }
 
+namespace
+{
+// kodi-debug, once: which deeper pipelines the decoder's own query accepts for
+// this stream. It only asks for memory sizes; nothing is allocated or created.
+void LogDeeperPipelines(const sceVideodec2DecoderConfig& used)
+{
+  static bool logged = false;
+  if (logged || !std::getenv("KODI_PS5_DEBUG"))
+    return;
+  logged = true;
+  for (const uint32_t depth : {2u, 3u, 4u})
+    for (const int32_t dpb : {16, 8, 6})
+    {
+      sceVideodec2DecoderConfig config = used;
+      config.pipelineDepth = depth;
+      config.maxDpbFrames = dpb;
+      sceVideodec2DecoderMemory memory{};
+      memory.size = sizeof(memory);
+      const int32_t rc = sceVideodec2QueryDecoderMemoryInfo(&config, &memory);
+      Log("[kodi-ps5] videodec2: pipeline depth %u with %d reference frames: 0x%x, cpu=%llx "
+          "gpu=%llx shared=%llx\n",
+          depth, dpb, static_cast<unsigned>(rc), static_cast<unsigned long long>(memory.cpuSize),
+          static_cast<unsigned long long>(memory.gpuSize),
+          static_cast<unsigned long long>(memory.cpuGpuSize));
+    }
+}
+} // namespace
+
 bool CVideoDec2::Open(VideoDec2Codec codec, int width, int height, std::string& error,
                      bool interlaced, int streamLevel)
 {
@@ -356,6 +384,9 @@ bool CVideoDec2::Open(VideoDec2Codec codec, int width, int height, std::string& 
       static_cast<unsigned long long>(memory.gpuSize),
       static_cast<unsigned long long>(memory.cpuGpuSize),
       static_cast<unsigned long long>(memory.maxFrameSize));
+
+  if (uhd && m_tenBit && !vp9 && !h264)
+    LogDeeperPipelines(config);
 
   m_cpuWorkspaceSize = Align16k(memory.cpuSize);
   if (m_cpuWorkspaceSize)
