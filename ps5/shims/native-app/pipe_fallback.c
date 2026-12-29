@@ -28,6 +28,7 @@ int __wrap_pipe(int fds[2])
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
+#include <stdio.h>
 
 #define SCE_NET_SOL_SOCKET 0xffff
 #define SCE_NET_SO_NBIO 0x1200
@@ -65,11 +66,46 @@ int __wrap_fcntl(int fd, int cmd, ...)
  * socket blocks all the same (see above). curl creates its sockets this way
  * and, seeing the flag set, never calls F_SETFL. Linked with --wrap=socket. */
 int __real_socket(int domain, int type, int protocol);
+int sceKernelDebugOutText(int channel, const char* text);
+
+static int receive_buffer(int fd)
+{
+  int size = -1;
+  socklen_t length = sizeof(size);
+  getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &size, &length);
+  return size;
+}
+
+/* One connection can only have as much data on its way as this buffer holds,
+ * so a small one caps the rate from a distant server: 64 KiB at 45 ms is
+ * 12 Mbit/s, where a 4K remux needs up to 100. It counts from the TCP
+ * handshake on, hence here. The first size the console accepts is used. */
+static void enlarge_receive_buffer(int fd)
+{
+  static const int sizes[] = {4 << 20, 2 << 20, 1 << 20, 512 << 10, 256 << 10};
+  static int logged;
+  const int error = errno;
+  const int before = receive_buffer(fd);
+  for (size_t i = 0; i < sizeof(sizes) / sizeof(*sizes) && sizes[i] > before; ++i)
+    if (setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &sizes[i], sizeof(sizes[i])) == 0)
+      break;
+  if (!logged)
+  {
+    logged = 1;
+    char msg[128];
+    snprintf(msg, sizeof(msg), "[kodi-ps5] sockets: receive buffer %d KiB, was %d KiB\n",
+             receive_buffer(fd) / 1024, before / 1024);
+    sceKernelDebugOutText(0, msg);
+  }
+  errno = error;
+}
 
 int __wrap_socket(int domain, int type, int protocol)
 {
   const int fd = __real_socket(domain, type, protocol);
   if (fd >= 0 && (type & SOCK_NONBLOCK))
     set_nonblocking(fd, 1);
+  if (fd >= 0 && domain == AF_INET && (type & ~(SOCK_NONBLOCK | SOCK_CLOEXEC)) == SOCK_STREAM)
+    enlarge_receive_buffer(fd);
   return fd;
 }

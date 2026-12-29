@@ -261,27 +261,6 @@ void SocketChecks()
     CloseIdlePair(p);
   }
 
-  // c2) receive buffer: how much data can be on its way, which limits the rate
-  // of a single download from a distant server
-  {
-    const int s = socket(AF_INET, SOCK_STREAM, 0);
-    std::string sizes;
-    for (const int wanted : {0, 256 * 1024, 1024 * 1024, 4 * 1024 * 1024})
-    {
-      const int rc =
-          wanted ? setsockopt(s, SOL_SOCKET, SO_RCVBUF, &wanted, sizeof(wanted)) : 0;
-      const std::string failed = rc == 0 ? "" : " (" + Errno() + ")";
-      int size = -1;
-      socklen_t len = sizeof(size);
-      getsockopt(s, SOL_SOCKET, SO_RCVBUF, &size, &len);
-      sizes += (wanted ? ", " + std::to_string(wanted / 1024) + " KiB -> " : "default ") +
-               std::to_string(size / 1024) + " KiB" + failed;
-    }
-    if (s >= 0)
-      close(s);
-    CLog::Log(LOGINFO, "{}: sockets: receive buffer {}", kTag, sizes);
-  }
-
   // d) interface listing: ioctl(SIOCGIFCONF) is what UPnP (Neptune) used
   // before 1.3, getifaddrs() what it uses now (and what NetworkPS5 uses)
   {

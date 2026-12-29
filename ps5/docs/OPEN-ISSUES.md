@@ -65,11 +65,11 @@ interfaces with `getifaddrs`. *Confirm:* the self-test line `interfaces:
 ioctl(SIOCGIFCONF) REFUSED ...` shows the old path failed; Add videos >
 Browse > UPnP devices lists a DLNA server on the network.
 
-**Black screen with 4K HDR films** (sound plays, menus invisible). Seen on FW
-14.23 with `GL error 0x502 pending at the HDR pack`: preparing the pack left no
-vertex array bound, so every later draw failed until something rebound Kodi's.
-It is now restored. *Confirm:* the first HDR film after starting Kodi shows a
-picture and no GL error is logged.
+**4K remuxes stall over the internet.** On FW 14.23 a film arrived at about a
+fifth of real time on a 400 Mbit/s line, with the decoder idle; the rate fits a
+64 KiB receive buffer. The `socket` shim now asks for up to 4 MiB. *Confirm:*
+the klog line `sockets: receive buffer N KiB, was N KiB` shows a larger size,
+and `stream stalled` no longer appears.
 
 **Binary add-ons** (inputstream.adaptive, Pillow, pycryptodome) do not load.
 The in-process ELF loader runs and faulted in `ps5elf::resolve`; it writes a
