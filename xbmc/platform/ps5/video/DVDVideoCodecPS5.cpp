@@ -187,6 +187,9 @@ bool CDVDVideoCodecPS5::Open(CDVDStreamInfo& hints, CDVDCodecOptions& options)
   m_streamDecodeMs = m_streamMaxMs = 0.0;
   m_streamOverBudget = 0;
   m_streamDropped = 0;
+  m_hardwareTooSlow = m_softwareRefused = false;
+  m_speedMs = 0.0;
+  m_speedCount = 0;
   m_droppedLate = 0;
   m_maxTemporalId = 0;
   m_options = options;
@@ -451,10 +454,14 @@ bool CDVDVideoCodecPS5::AddData(const DemuxPacket& packet)
     return false;
   }
 
+  if (m_hardwareTooSlow && packet.recoveryPoint && LeaveSlowHardware())
+    return m_software->AddData(packet);
+
   if ((m_codecControlFlags & DVD_CODEC_CTRL_DROP_ANY) && m_picturesOut > 0 &&
       IsDisposable(packet.pData, static_cast<size_t>(packet.iSize)))
   {
     ++m_streamDropped;
+    ++m_decodeDropped;
     ++m_droppedLate;
     m_droppedPts = packet.pts != DVD_NOPTS_VALUE ? packet.pts : packet.dts;
     return true;
@@ -740,6 +747,9 @@ bool CDVDVideoCodecPS5::DecodeOne(const uint8_t* data, size_t size)
     m_streamMaxMs = std::max(m_streamMaxMs, ms);
     if (m_streamFps > 0.0f && ms > 1000.0 / static_cast<double>(m_streamFps))
       ++m_streamOverBudget;
+    m_speedMs += ms;
+    ++m_speedCount;
+    CheckDecodeSpeed();
     m_decodeTotalMs += ms;
     m_decodeHardwareMs += m_decoder->HardwareMs();
     m_decodeMaxMs = std::max(m_decodeMaxMs, ms);
@@ -749,9 +759,11 @@ bool CDVDVideoCodecPS5::DecodeOne(const uint8_t* data, size_t size)
     else if (m_timeDecodes && now - m_decodeWindow >= std::chrono::seconds(5))
     {
       CLog::Log(LOGINFO, "CDVDVideoCodecPS5 (kodi-debug): {} decodes in {:.1f} s, {:.1f} ms average "
-                "({:.1f} ms in the decoder), {:.1f} ms longest",
+                "({:.1f} ms in the decoder), {:.1f} ms longest, {} skipped to catch up",
                 m_decodeCount, std::chrono::duration<double>(now - m_decodeWindow).count(),
-                m_decodeTotalMs / m_decodeCount, m_decodeHardwareMs / m_decodeCount, m_decodeMaxMs);
+                m_decodeTotalMs / m_decodeCount, m_decodeHardwareMs / m_decodeCount, m_decodeMaxMs,
+                m_decodeDropped);
+      m_decodeDropped = 0;
       m_decodeWindow = now;
       m_decodeTotalMs = m_decodeMaxMs = m_decodeHardwareMs = 0.0;
       m_decodeCount = 0;
@@ -1109,6 +1121,7 @@ void CDVDVideoCodecPS5::Reset()
 {
   if (m_software)
   {
+    ClearQueue();
     m_softwareQueue.clear(); // a seek: the old position is not wanted any more
     m_software->Reset();
     return;
@@ -1156,8 +1169,13 @@ void CDVDVideoCodecPS5::ResetDecoderState()
 
 CDVDVideoCodec::VCReturn CDVDVideoCodecPS5::GetPicture(VideoPicture* pVideoPicture)
 {
-  if (m_software)
-    return m_software->GetPicture(pVideoPicture);
+  if (m_software && m_decoded.empty())
+  {
+    const VCReturn result = m_software->GetPicture(pVideoPicture);
+    if (result == VC_PICTURE)
+      KODI::PLATFORM::PS5::ps5_video_frame_stats().decoded.fetch_add(1, std::memory_order_relaxed);
+    return result;
+  }
   if (m_fatal)
     return VC_ERROR;
 
@@ -1221,24 +1239,65 @@ void KODI::PLATFORM::PS5::RegisterVideoCodecs()
   CRendererPS5::Register();
 }
 
+void CDVDVideoCodecPS5::CheckDecodeSpeed()
+{
+  constexpr unsigned kPictures = 120; // about 5 seconds of film
+  if (m_speedCount < kPictures)
+    return;
+  const double average = m_speedMs / m_speedCount;
+  m_speedMs = 0.0;
+  m_speedCount = 0;
+  // above 30 fps the CPU would be slower still
+  if (m_hardwareTooSlow || m_softwareRefused || m_deinterlace || m_streamFps <= 0.0f ||
+      m_streamFps > 30.5f)
+    return;
+  const double period = 1000.0 / static_cast<double>(m_streamFps);
+  if (average < 0.9 * period)
+    return;
+  m_hardwareTooSlow = true;
+  CLog::Log(LOGWARNING,
+            "CDVDVideoCodecPS5: {} takes the hardware {:.1f} ms per picture, {:.1f} ms are "
+            "available: software decoding from the next keyframe on",
+            m_streamName, average, period);
+}
+
+bool CDVDVideoCodecPS5::LeaveSlowHardware()
+{
+  m_hardwareTooSlow = false;
+  // the pictures the decoder still holds for reordering come first
+  VideoDec2Picture picture;
+  while (m_decoder->HasFreeFrame() && m_decoder->Flush(&picture))
+    Keep(picture);
+  LogStreamSummary();
+  m_streamDecodes = 0;
+  if (SwitchToSoftware())
+    return true;
+  // no second try: the hardware goes on from this keyframe
+  m_softwareRefused = true;
+  m_decoder->Reset();
+  m_pts.clear();
+  m_skipRasl = m_hevc;
+  m_prependParameterSets = !m_parameterSets.empty();
+  return false;
+}
+
 bool CDVDVideoCodecPS5::SwitchToSoftware()
 {
   auto software = std::make_unique<CDVDVideoCodecFFmpeg>(m_processInfo);
   CDVDStreamInfo hints = m_hints; // the stream's original hints and extradata
-  hints.codecOptions |= CODEC_FORCE_SOFTWARE;
+  hints.codecOptions |= CODEC_FORCE_SOFTWARE | CODEC_SOFTWARE_THREADS;
   CDVDCodecOptions options = m_options;
   if (!software->Open(hints, options))
   {
     CLog::Log(LOGERROR, "CDVDVideoCodecPS5: software fallback could not open the stream");
     return false;
   }
-  CLog::Log(LOGWARNING, "CDVDVideoCodecPS5: the hardware decoder refused {} before its first "
-            "picture; continuing with software decoding ({})",
+  CLog::Log(LOGWARNING, "CDVDVideoCodecPS5: continuing {} with software decoding ({})",
             m_streamName, software->GetName());
-  // nothing of the hardware decoder was ever shown, so it can go now
   m_pendingAus.clear();
   m_pts.clear();
-  m_decoder->Close();
+  // pictures still shown keep the old decoder's memory until they are released
+  m_decoder = std::make_shared<CVideoDec2>();
   m_software = std::move(software);
   m_softwareQueue = std::move(m_replay); // from the start, not from the next keyframe
   m_replay.clear();

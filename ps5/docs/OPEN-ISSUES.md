@@ -81,6 +81,13 @@ old version removed in N ms`. Install two or three add-ons of different
 sizes; time per file vs per KiB says whether it is file creation on /data or
 the copy itself. Then fix that step.
 
+**Some 4K films are too slow for the hardware decoder.** A 78 Mb/s HEVC remux
+took it 42-60 ms per picture, while an 81 Mb/s one takes 15-18 ms; the reason is
+not known. After about 5 seconds above 90 % of the frame period, playback
+continues with FFmpeg on several threads from the next keyframe on (up to 30
+fps). *Confirm:* the log line `software decoding from the next keyframe on`,
+then 24 decoded pictures per second in the `PS5 presentation` lines.
+
 **Film at 59.94 Hz without VRR (3:2 judder).** An app gets only two output modes
 through `sceVideoOutConfigureOutput(handle, mode, NULL, NULL, 0)`: 0x1 (system
 default) and 0xf (119.88 Hz); 23.976/24/50 Hz are refused (EVO Player's

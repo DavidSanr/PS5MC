@@ -18,6 +18,7 @@ extern "C"
 
 #define CODEC_FORCE_SOFTWARE 0x01
 #define CODEC_ALLOW_FALLBACK 0x02
+#define CODEC_SOFTWARE_THREADS 0x04 // with CODEC_FORCE_SOFTWARE: decode on several threads
 
 class CDemuxStream;
 struct DemuxCryptoSession;

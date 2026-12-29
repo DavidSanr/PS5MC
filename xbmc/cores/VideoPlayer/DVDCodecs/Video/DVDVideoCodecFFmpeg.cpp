@@ -384,9 +384,10 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
 #endif
 
   // setup threading model
-  if (!(hints.codecOptions & CODEC_FORCE_SOFTWARE))
+  const bool softwareThreads = hints.codecOptions & CODEC_SOFTWARE_THREADS;
+  if (!(hints.codecOptions & CODEC_FORCE_SOFTWARE) || softwareThreads)
   {
-    if (m_decoderState == STATE_NONE)
+    if (m_decoderState == STATE_NONE && !softwareThreads)
     {
       m_decoderState = STATE_HW_SINGLE;
     }

@@ -138,6 +138,15 @@ private:
   void ResetDecoderState();
   bool RunRecovery();
   bool SwitchToSoftware();
+  // The hardware decodes one picture at a time, and some 4K films take it
+  // longer than a frame period each: those continue on the CPU, from the next
+  // keyframe on.
+  void CheckDecodeSpeed();
+  bool LeaveSlowHardware();
+  bool m_hardwareTooSlow = false;
+  bool m_softwareRefused = false;
+  double m_speedMs = 0.0; // decode time of the current check
+  unsigned m_speedCount = 0;
   bool CleanAccessUnit(const uint8_t* data, size_t size, std::vector<uint8_t>& out,
                        bool& irap, bool& hasSlice) const;
   void LogFingerprint(const char* what, const uint8_t* data, size_t size) const;
@@ -240,6 +249,7 @@ private:
   std::chrono::steady_clock::time_point m_decodeWindow{};
   double m_decodeTotalMs = 0.0;
   double m_decodeMaxMs = 0.0;
+  unsigned m_decodeDropped = 0;
   double m_decodeHardwareMs = 0.0; // of m_decodeTotalMs, inside the decoder
   unsigned m_decodeCount = 0;
   bool m_alignmentKnown = false;
