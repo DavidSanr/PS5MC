@@ -50,5 +50,9 @@ std::unique_ptr<IPlatformLog> IPlatformLog::CreatePlatformLog()
 void CPS5InterfaceForCLog::AddSinks(
     std::shared_ptr<spdlog::sinks::dist_sink<std::mutex>> distributionSink) const
 {
-  distributionSink->add_sink(std::make_shared<CKlogSink>());
+  // Writing to klog holds up the thread that logs, so debug lines, thousands of
+  // them with a busy skin, only go to kodi.log.
+  auto klog = std::make_shared<CKlogSink>();
+  klog->set_level(spdlog::level::info);
+  distributionSink->add_sink(klog);
 }

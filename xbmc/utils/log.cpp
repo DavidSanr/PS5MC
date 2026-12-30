@@ -98,8 +98,14 @@ CLog::CLog()
   // set the formatting pattern globally
   spdlog::set_pattern(LogPattern);
 
+#if defined(TARGET_PS5)
+  // each flush is a slow file write there, made by the thread that logs
+  spdlog::flush_on(spdlog::level::warn);
+  spdlog::flush_every(std::chrono::seconds(1));
+#else
   // flush on debug logs
   spdlog::flush_on(spdlog::level::debug);
+#endif
 
   // set the log level
   SetLogLevel(m_logLevel);
