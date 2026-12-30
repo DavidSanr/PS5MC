@@ -15,12 +15,13 @@ configure_file(${CMAKE_SOURCE_DIR}/cmake/KodiConfig.cmake.in
 install(TARGETS ${APP_NAME_LC} DESTINATION ${libdir}/${APP_NAME_LC}
         RENAME ${APP_BINARY} COMPONENT kodi-bin)
 
-# Python's standard library, found by PYTHONHOME (set in main.cpp)
+# Python's standard library, found by PYTHONHOME (set in main.cpp). With its
+# __pycache__: /app0 is read-only, so without it every add-on run compiles
+# each module it imports.
 if(ENABLE_PYTHON)
   install(DIRECTORY ${CMAKE_SYSROOT}/user/homebrew/lib/python3.14
           DESTINATION ${datarootdir}/${APP_NAME_LC}/python/lib
-          COMPONENT kodi
-          PATTERN "__pycache__" EXCLUDE)
+          COMPONENT kodi)
 endif()
 
 foreach(_dir addons media system userdata)

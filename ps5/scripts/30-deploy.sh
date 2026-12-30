@@ -395,6 +395,11 @@ PY
 echo "==> 6. Kodi data into the title folder"
 mkdir -p "$DIST/share"
 cp -a "$STAGE/app0/share/kodi" "$DIST/share/"
+PYLIB="$DIST/share/kodi/python/lib/python3.14"
+for module in os PIL/Image; do
+  ls "$PYLIB/$(dirname $module)/__pycache__/$(basename $module)".*.pyc > /dev/null ||
+    { echo "!! Python library without compiled modules: $module"; exit 1; }
+done
 du -sh "$DIST" | awk '{print "    title folder size: "$1}'
 
 # Every skin texture bundle must be in a format THIS Kodi reads. Kodi 22 writes
