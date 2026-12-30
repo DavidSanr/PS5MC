@@ -1199,11 +1199,18 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecPS5::GetPicture(VideoPicture* pVideoPictu
 
   if (m_decoded.empty() && (m_codecControlFlags & DVD_CODEC_CTRL_DRAIN))
   {
-    VideoDec2Picture picture;
-    if (m_decoder->Flush(&picture))
-      Keep(picture);
-    else
+    // Kodi also asks for this when the data runs dry, as after a seek. At a
+    // deeper pipeline a flush loses the pictures in progress then, so they
+    // stay in the decoder; at the end of a film those are the last few.
+    if (m_decoder->PipelineDepth() > 1 || !m_decoder->HasFreeFrame())
       return VC_EOF;
+    VideoDec2Picture picture;
+    if (!m_decoder->Flush(&picture))
+    {
+      m_pts.clear(); // nothing left in the decoder that they could belong to
+      return VC_EOF;
+    }
+    Keep(picture);
   }
   if (m_decoded.empty())
     return VC_BUFFER;
