@@ -14,15 +14,16 @@
 #include <stddef.h>
 #include <stdio.h>
 
-/* Kodi's usual size on Linux. 1 MiB was not enough: thumbnail extraction
+/* 8 MiB, Kodi's usual size on Linux, used up the flexible memory with an add-on
+ * running behind a film. 1 MiB was not enough: thumbnail extraction
  * (software HEVC decode plus JPEG encoding on a job worker) overflowed it,
  * crashing at once or - by corrupting neighbouring memory - when the worker
  * thread later terminated. */
-#define PS5_MIN_THREAD_STACK (8u * 1024u * 1024u)
+#define PS5_MIN_THREAD_STACK (4u * 1024u * 1024u)
 /* a caller's own size is kept from here on */
 #define PS5_MIN_CHOSEN_STACK (1024u * 1024u)
 /* if the system refuses a thread at that size, smaller ones are tried */
-static const size_t fallback_stacks[] = {4u * 1024u * 1024u, 1024u * 1024u};
+static const size_t fallback_stacks[] = {2u * 1024u * 1024u, 1024u * 1024u};
 
 int __real_pthread_create(pthread_t* thread, const pthread_attr_t* attr,
                           void* (*start)(void*), void* arg);

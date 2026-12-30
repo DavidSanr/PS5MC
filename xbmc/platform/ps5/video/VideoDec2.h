@@ -132,9 +132,7 @@ private:
   DirectMemory m_cpuGpuMemory;
   DirectMemory m_inputMemory;
   DirectMemory m_frameMemory;
-  DirectMemory m_cpuWorkspaceDirect; // fallback when flexible memory is exhausted
-  void* m_cpuWorkspace = nullptr;
-  size_t m_cpuWorkspaceSize = 0;
+  DirectMemory m_cpuWorkspace;
   size_t m_inputSize = 0;
   size_t m_frameSize = 0;
   unsigned m_nextFrame = 0;

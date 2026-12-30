@@ -33,6 +33,8 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 
+extern "C" int sceKernelAvailableFlexibleMemorySize(size_t* size);
+
 using namespace KODI::WINDOWING::PS5;
 
 // No EGL platform extension: the SDK's legacy eglGetDisplay() is the path.
@@ -424,17 +426,20 @@ void CWinSystemPS5GLContext::PresentRender(bool rendered, bool videoLayer)
       const double seconds = std::chrono::duration<double>(now - m_statWindow).count();
       if (seconds >= 5.0)
       {
+        size_t flexibleFree = 0; // thread stacks come out of it
+        sceKernelAvailableFlexibleMemorySize(&flexibleFree);
         CLog::Log(LOGINFO,
                   "PS5 presentation (kodi-debug): {:.1f} frames/s ({:.1f}/s with GUI content), "
                   "paced at {:.3f} Hz, {}, render {:.1f} ms average / {:.1f} ms longest, "
-                  "video decoded {} presented {}",
+                  "video decoded {} presented {}, {} MiB flexible memory free",
                   m_statFrames / seconds, m_statGuiFrames / seconds, VrrTargetRate(),
                   VrrTargetRate() > 0.0f ? "VRR link" : "fixed-rate output",
                   m_statFrames ? m_statRenderMs / m_statFrames : 0.0, m_statRenderMaxMs,
                   KODI::PLATFORM::PS5::ps5_video_frame_stats().decoded.load(
                       std::memory_order_relaxed),
                   KODI::PLATFORM::PS5::ps5_video_frame_stats().presented.load(
-                      std::memory_order_relaxed));
+                      std::memory_order_relaxed),
+                  flexibleFree >> 20);
         m_statFrames = m_statGuiFrames = 0;
         m_statRenderMs = m_statRenderMaxMs = 0.0;
         m_statWindow = now;

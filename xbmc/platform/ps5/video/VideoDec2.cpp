@@ -102,14 +102,11 @@ int32_t sceVideodec2Reset(void* decoder);
 int32_t sceSysmoduleLoadModule(uint32_t id);
 
 int64_t sceKernelGetDirectMemorySize(void);
-int sceKernelAvailableFlexibleMemorySize(size_t* size);
 int sceKernelAllocateDirectMemory(int64_t searchStart, int64_t searchEnd, size_t length,
                                   size_t alignment, int memoryType, int64_t* start);
 int sceKernelMapDirectMemory(void** address, size_t length, int protection, int flags,
                              int64_t start, size_t alignment);
 int sceKernelReleaseDirectMemory(int64_t start, size_t length);
-int sceKernelMapNamedFlexibleMemory(void** address, size_t length, int protection, int flags,
-                                    const char* name);
 int sceKernelDebugOutText(int channel, const char* text);
 }
 
@@ -354,38 +351,13 @@ bool CVideoDec2::Open(VideoDec2Codec codec, int width, int height, std::string& 
       static_cast<unsigned long long>(memory.cpuGpuSize),
       static_cast<unsigned long long>(memory.maxFrameSize));
 
-  m_cpuWorkspaceSize = Align16k(memory.cpuSize);
-  if (m_cpuWorkspaceSize)
-  {
-    rc = sceKernelMapNamedFlexibleMemory(&m_cpuWorkspace, m_cpuWorkspaceSize, kProtCpu, 0,
-                                         "KodiVdecCpu");
-    if (rc != 0)
-    {
-      m_cpuWorkspace = nullptr;
-      /* A title has only ~448 MiB of flexible memory, and every thread stack
-         (8 MiB minimum, see thread_stack.c) comes out of it, so with enough
-         threads alive it runs out (0x8002000c = ENOMEM) and 4K HEVC fell back
-         to software decoding. The workspace is plain CPU memory: take it from
-         direct memory instead, as the heap does. The flexible path above is
-         still tried first, so consoles where it works are unaffected. */
-      size_t flexFree = 0;
-      sceKernelAvailableFlexibleMemorySize(&flexFree);
-      std::string directError;
-      if (!AllocateDirect(m_cpuWorkspaceSize, kProtCpu, m_cpuWorkspaceDirect, directError))
-      {
-        error = Hex("mapping the decoder's CPU workspace", rc) + " (flexible free " +
-                std::to_string(flexFree >> 20) + " MiB); direct fallback: " + directError;
-        return false;
-      }
-      Log("[kodi-ps5] videodec2: CPU workspace %llx from direct memory (flexible map 0x%x, %zu MiB "
-          "flexible free)\n",
-          static_cast<unsigned long long>(m_cpuWorkspaceSize), static_cast<unsigned>(rc),
-          flexFree >> 20);
-      m_cpuWorkspace = m_cpuWorkspaceDirect.address;
-    }
-  }
-  memory.cpu = m_cpuWorkspace;
-  memory.cpuSize = m_cpuWorkspaceSize;
+  // Plain CPU memory, but from direct memory as the heap: a title has only ~448
+  // MiB of flexible memory, and every thread stack comes out of that.
+  if (memory.cpuSize &&
+      !AllocateDirect(Align16k(memory.cpuSize), kProtCpu, m_cpuWorkspace, error))
+    return false;
+  memory.cpu = m_cpuWorkspace.address;
+  memory.cpuSize = m_cpuWorkspace.size;
 
   if (!AllocateDirect(Align16k(memory.gpuSize), kProtGpu, m_gpuMemory, error))
     return false;
@@ -463,12 +435,7 @@ void CVideoDec2::Close()
   FreeDirect(m_cpuGpuMemory);
   FreeDirect(m_gpuMemory);
   FreeDirect(m_computeMemory);
-  if (m_cpuWorkspaceDirect.address)
-    FreeDirect(m_cpuWorkspaceDirect); // fallback path: unmap + release direct memory
-  else if (m_cpuWorkspace)
-    munmap(m_cpuWorkspace, m_cpuWorkspaceSize);
-  m_cpuWorkspace = nullptr;
-  m_cpuWorkspaceSize = 0;
+  FreeDirect(m_cpuWorkspace);
   m_nextFrame = 0;
   m_nextInput = 0;
   if (traced)
