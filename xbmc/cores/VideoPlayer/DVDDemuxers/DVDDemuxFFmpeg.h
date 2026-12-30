@@ -165,6 +165,7 @@ protected:
   unsigned int m_newProgram;
   unsigned int m_initialProgramNumber;
   int m_seekStream;
+  std::map<int64_t, int64_t> m_seekPoints; // time to file position, for transport streams
 
   XbmcThreads::EndTime<> m_timeout;
 

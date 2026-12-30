@@ -36,6 +36,7 @@
 #include "utils/log.h"
 
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -1303,6 +1304,75 @@ DemuxPacket* CDVDDemuxFFmpeg::Read()
   return ReadInternal(false);
 }
 
+namespace
+{
+// Transport streams have no index. FFmpeg narrows a seek down to the exact
+// packet, and over a network each of its probes is a new connection that
+// empties the cache. Get to within a few seconds before the target instead
+// (the player skips up to it), interpolating between known points of the file.
+// Returns false, for the caller to seek the usual way, if that does not work.
+bool SeekTransportStream(AVFormatContext* context,
+                         int stream,
+                         int64_t target,
+                         std::map<int64_t, int64_t>& points)
+{
+  constexpr int64_t kEarliest = 5 * AV_TIME_BASE; // before the target
+  constexpr int64_t kAim = 2 * AV_TIME_BASE;
+  constexpr int kAttempts = 8;
+  constexpr int kPackets = 5000;
+
+  const int64_t size = avio_size(context->pb);
+  if (size <= 0 || context->duration <= 0 || context->start_time == AV_NOPTS_VALUE)
+    return false;
+  points.try_emplace(context->start_time, 0);
+  points.try_emplace(context->start_time + context->duration, size);
+  if (target - kEarliest <= points.begin()->first || target >= points.rbegin()->first)
+    return false;
+
+  const AVRational timeBase = context->streams[stream]->time_base;
+  AVPacket* packet = av_packet_alloc();
+  bool found = false;
+  int probes = 0;
+  for (; packet && !found && probes < kAttempts; ++probes)
+  {
+    const auto after = points.upper_bound(target - kAim);
+    const auto before = std::prev(after);
+    const double part = static_cast<double>(target - kAim - before->first) /
+                        static_cast<double>(after->first - before->first);
+    const int64_t pos =
+        before->second +
+        static_cast<int64_t>(part * static_cast<double>(after->second - before->second));
+    if (pos < before->second || pos >= after->second ||
+        av_seek_frame(context, -1, pos, AVSEEK_FLAG_BYTE) < 0)
+      break;
+
+    int64_t time = AV_NOPTS_VALUE;
+    for (int n = 0; time == AV_NOPTS_VALUE && n < kPackets; ++n)
+    {
+      if (av_read_frame(context, packet) < 0)
+        break;
+      if (packet->stream_index == stream && packet->dts != AV_NOPTS_VALUE)
+        time = av_rescale_q(packet->dts, timeBase, AV_TIME_BASE_Q);
+      av_packet_unref(packet);
+    }
+    if (time == AV_NOPTS_VALUE || time < before->first || time > after->first)
+      break;
+
+    found = time >= target - kEarliest && time <= target;
+    if (!found && !points.try_emplace(time, pos).second)
+      break;
+    if (found) // back to the start of what was read just now
+      found = av_seek_frame(context, -1, pos, AVSEEK_FLAG_BYTE) >= 0;
+    if (found)
+      points.try_emplace(time, pos);
+  }
+  av_packet_free(&packet);
+  CLog::Log(LOGDEBUG, "CDVDDemuxFFmpeg: transport stream seek {} after {} probes",
+            found ? "done" : "given up", probes);
+  return found;
+}
+} // namespace
+
 bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
 {
   bool hitEnd = false;
@@ -1410,8 +1480,25 @@ bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
       ret = -1;
     }
     else
-      ret = av_seek_frame(m_pFormatContext, m_seekStream, seek_pts,
-                          backwards ? AVSEEK_FLAG_BACKWARD : 0);
+    {
+      ret = -1;
+      if (timingsKnown && durationIsMeasured && !m_checkTransportStream && m_seekStream >= 0 &&
+          m_pFormatContext->pb && !m_pInput->IsRealtime() &&
+          strcmp(m_pFormatContext->iformat->name, "mpegts") == 0 &&
+          URIUtils::IsInternetStream(m_pInput->GetFileName()))
+      {
+        if (m_currentPts != DVD_NOPTS_VALUE)
+          m_seekPoints.try_emplace(static_cast<int64_t>(m_currentPts) + starttime,
+                                   avio_tell(m_pFormatContext->pb));
+        if (SeekTransportStream(m_pFormatContext, m_seekStream, seek_pts, m_seekPoints))
+          ret = 0;
+        else
+          m_seekPoints.clear(); // one of them may be wrong
+      }
+      if (ret < 0)
+        ret = av_seek_frame(m_pFormatContext, m_seekStream, seek_pts,
+                            backwards ? AVSEEK_FLAG_BACKWARD : 0);
+    }
 
     if (ret < 0)
     {
