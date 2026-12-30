@@ -115,6 +115,7 @@ private:
   std::string LumaSamples(const VideoDec2Picture& picture) const;
   void Trace(const char* stage, const VideoDec2Picture& picture, bool gotPicture);
   double NextPts();
+  double m_newestPts = 0.0; // of the latest access unit
   void ClearQueue();
 
   // shared with zero-copy pictures: the decoder's memory lives until the last

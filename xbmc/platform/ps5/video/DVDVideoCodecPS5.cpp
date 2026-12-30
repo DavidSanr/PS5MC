@@ -486,6 +486,7 @@ bool CDVDVideoCodecPS5::FeedHardware(const DemuxPacket& packet)
   if (pts != DVD_NOPTS_VALUE)
   {
     m_pts.insert(pts);
+    m_newestPts = pts;
     // The decoder returns pictures in display order, and each gets the
     // smallest pending timestamp. If it ever returns fewer pictures than it
     // was given (a skipped or corrupt picture), the pending set would grow and
@@ -694,6 +695,12 @@ bool CDVDVideoCodecPS5::DecodeOne(const uint8_t* data, size_t size)
   Trace("return", picture, decoded && gotPicture);
   if (!decoded)
   {
+    // No picture will come for it. Left behind, its timestamp would go to the
+    // next picture, and all later ones would be shown a frame too early.
+    if (const auto it = m_pts.find(m_newestPts); it != m_pts.end())
+      m_pts.erase(it);
+    else
+      NextPts();
     if (m_errorsInRow++ < 5)
       CLog::Log(LOGWARNING, "CDVDVideoCodecPS5: {}", error);
     if (m_picturesOut == 0 && m_decoded.empty())
