@@ -193,15 +193,19 @@ bool CDVDVideoCodecPS5::Open(CDVDStreamInfo& hints, CDVDCodecOptions& options)
   m_droppedLate = 0;
   m_maxTemporalId = 0;
   m_options = options;
-  if (!m_decoder->Open(codec, hints.width, hints.height, error, interlaced, hints.level))
+  // 4K HDR films can take a single picture at a time longer than a frame period
+  m_codec = codec;
+  m_hints = hints;
+  if (codec == VideoDec2Codec::HEVCMain10 && (hints.width > 1920 || hints.height > 1088) &&
+      !interlaced && OpenDeepPipeline())
+    CLog::Log(LOGINFO, "CDVDVideoCodecPS5: decoding several pictures at once");
+  else if (!m_decoder->Open(codec, hints.width, hints.height, error, interlaced, hints.level))
   {
     CLog::Log(LOGWARNING, "CDVDVideoCodecPS5: hardware decoder unavailable ({}), using FFmpeg",
               error);
     m_decoder->Close();
     return false;
   }
-  m_hints = hints;
-  m_codec = codec;
   BuildParameterSets(hints);
   RefreshContainerSets();
   if (m_hevc && ParameterSetsUseTiles())
@@ -601,20 +605,23 @@ bool CDVDVideoCodecPS5::DecodeOne(const uint8_t* data, size_t size)
   // access units): the hardware decoder is closed, drop the rest
   if (m_software || m_recoveryPending)
     return true; // the stream is replayed from its start
-  // After a mid-stream resync the decoder has no reference frames: feeding it
-  // mid-GOP pictures just fails again. Drop access units until a keyframe.
+  // After a resync or a seek the decoder has no reference frames: feeding it
+  // mid-GOP pictures just fails again. Drop access units until a keyframe
+  // (for a while: a stream may refresh its pictures without any).
   if (m_waitKeyframe)
   {
     std::vector<uint8_t> tmp;
     bool irap = false, hasSlice = false;
     CleanAccessUnit(data, size, tmp, irap, hasSlice);
-    if (!irap)
+    if (!irap && ++m_waitedPictures < 300)
     {
       NextPts(); // its timestamp goes with it
       return true;
     }
+    CLog::Log(LOGINFO, "CDVDVideoCodecPS5: starting on {} after {} dropped pictures",
+              irap ? "a keyframe" : "an ordinary picture", m_waitedPictures);
     m_waitKeyframe = false;
-    CLog::Log(LOGINFO, "CDVDVideoCodecPS5: resynced on a keyframe");
+    m_waitedPictures = 0;
   }
 
   std::vector<uint8_t> cleaned;
@@ -1137,7 +1144,8 @@ void CDVDVideoCodecPS5::Reset()
   m_seenIrap = false;
   m_cleanNoSlice = 0;
   m_cleanWaitIrap = 0;
-  m_waitKeyframe = false;
+  m_waitKeyframe = m_hevc;
+  m_waitedPictures = 0;
   m_midStreamResets = 0;
 }
 
@@ -1281,8 +1289,8 @@ bool CDVDVideoCodecPS5::OpenDeepPipeline()
   }
   // pictures still shown keep the old decoder's memory until they are released
   m_decoder = std::move(deeper);
-  CLog::Log(LOGWARNING, "CDVDVideoCodecPS5: continuing {} in hardware at pipeline depth {}",
-            m_streamName, kDepth);
+  CLog::Log(LOGINFO, "CDVDVideoCodecPS5: {} in hardware at pipeline depth {}", m_streamName,
+            kDepth);
   return true;
 }
 

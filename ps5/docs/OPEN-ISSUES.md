@@ -81,14 +81,12 @@ old version removed in N ms`. Install two or three add-ons of different
 sizes; time per file vs per KiB says whether it is file creation on /data or
 the copy itself. Then fix that step.
 
-**Some 4K films are too slow for the hardware decoder.** A 78 Mb/s HEVC remux
-took it 38-60 ms per picture, while an 81 Mb/s one takes 15-18 ms; pictures
-coded in a single slice are a likely reason (public tests show slices and tiles
-decoded in parallel). After about 5 seconds above 90 % of the frame period, the
-next keyframe continues at pipeline depth 3, and if that is still too slow, with
-FFmpeg on several threads (up to 30 fps). *Confirm:* `continuing ... in hardware
-at pipeline depth 3`, the decode times after it, and no black pictures after a
-seek (`trace` lines with kodi-debug).
+**4K HDR decoding at pipeline depth 3.** At depth 1 a 78 Mb/s HEVC remux took the
+decoder 38-60 ms per picture, longer than a frame lasts; at depth 3 it held 24.0
+pictures per second, also after a seek. 4K 10-bit HEVC now starts at depth 3
+(depth 1 if that does not open), and a film that is still too slow continues with
+FFmpeg on several threads. *Not measured yet:* a whole film, 4K60, and the
+software path.
 
 **Film at 59.94 Hz without VRR (3:2 judder).** An app gets only two output modes
 through `sceVideoOutConfigureOutput(handle, mode, NULL, NULL, 0)`: 0x1 (system
@@ -108,17 +106,18 @@ colours, smoother at 4K). A real fix reshapes it per frame on the GPU from the
 RPU (Nuvio-PS5 does this; it is GPL-3, so reimplement from the specification
 rather than copy). Large feature, not started.
 
-**Thread stacks and flexible memory.** Every thread gets an 8 MiB stack
+**Thread stacks and flexible memory.** Every thread gets a 4 MiB stack
 (`shims/native-app/thread_stack.c`; 1 MiB overflowed during thumbnail
-extraction). A title's flexible-memory pool is 448 MiB and shared with the
-video decoder's workspace; if thread stacks are committed from it, ~40 threads
-would take most of it. Seen on FW 14.23: Umbrella starts 20 threads and only
-16 came up. Python threads now take 2 MiB and every refused stack is retried
-smaller; the klog line `threads: a N KiB stack was refused` gives the error
-and the memory left. *Unmeasured:* the rest. *Next:* log flexible memory available at
-startup and during 4K playback (`sceKernelAvailableFlexibleMemorySize`, if the
-SDK stubs export it). Only if it is short: move stacks to direct memory -
-which then means owning stack lifetime for detached threads.
+extraction, 2 MiB for Python threads) from a pool of 448 MiB. With 8 MiB stacks
+and the decoder's workspace in the same pool it ran out: selecting a title of
+Umbrella three times while a film played behind the list closed Kodi, as a
+thread that cannot start is fatal. The workspace is in direct memory now.
+*Confirm:* `MiB flexible memory free` in the `PS5 presentation` lines
+(kodi-debug) stays well above 0 and does not keep falling. If it does: move
+stacks to direct memory, which means owning stack lifetime for detached threads.
+
+**Selecting a title again while it is still opening.** Each press starts the
+add-on once more inside the wait for the previous one (seen three levels deep).
 
 **SMB account lockout** is now reported as such (no password re-prompt, no
 retry storm). *Next:* confirm on the console after unlocking the account on

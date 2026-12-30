@@ -346,7 +346,7 @@ title/sce_sys/                  Kodi's icon
 | Input | `PS5PadInput`: DualSense polled at 125 Hz, mapped to Kodi keyboard events |
 | Network sources | `smb://` on libsmb2, NFS on libnfs, UPnP |
 | Logging | every log line goes to klog (`PS5InterfaceForCLog`) as well as `kodi.log` |
-| C library gaps | `shims/native-app/`: resolver (`getaddrinfo` on `sceNetResolver`), locale, directory reading, time, 8 MiB thread stacks, direct-memory heap |
+| C library gaps | `shims/native-app/`: resolver (`getaddrinfo` on `sceNetResolver`), locale, directory reading, time, 4 MiB thread stacks, direct-memory heap |
 | Packaging | ps5-opengl's native-app template: `eboot.bin` + `sce_module/` + `sce_sys/` + Kodi's data in `share/` |
 </details>
 
@@ -358,7 +358,7 @@ title/sce_sys/                  Kodi's icon
   stubs are removed so such symbols fail at link time and get a shim instead.
 - **Memory.** A title's *flexible* memory (`mmap`) is only 448 MiB; the malloc
   heap is carved out of *direct* memory instead (`heap_dmem.c`). Thread stacks
-  default to 64 KiB and are raised to 8 MiB (`thread_stack.c`): 1 MiB overflowed
+  default to 64 KiB and are raised to 4 MiB (`thread_stack.c`): 1 MiB overflowed
   during thumbnail extraction.
 - **ABI mismatches with the system C library:** `struct lconv` field order
   (own `localeconv`), 16-bit `wchar_t` on the PlayStation compiler target
