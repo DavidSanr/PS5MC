@@ -82,8 +82,6 @@ uint16_t ButtonToKeysym(uint32_t bit)
       return XBMCK_r;
     case PAD_BUTTON_R2:
       return XBMCK_f;
-    case PAD_BUTTON_L3:
-      return XBMCK_o; // sent with Ctrl+Shift: player debug overlay (see EmitKey)
     case PAD_BUTTON_R3:
       return XBMCK_m;
     case PAD_BUTTON_TOUCH_PAD:
@@ -277,10 +275,7 @@ void CPadInput::EmitKey(uint32_t buttonBit, bool down)
   const uint16_t sym = ButtonToKeysym(buttonBit);
   if (!sym)
     return;
-  // L3 = Ctrl+Shift+O: Kodi's player debug overlay (dropped frames, A/V sync)
-  const uint16_t mod =
-      buttonBit == PAD_BUTTON_L3 ? static_cast<uint16_t>(XBMCKMOD_LCTRL | XBMCKMOD_LSHIFT) : 0;
-  EmitKeysym(sym, down, mod);
+  EmitKeysym(sym, down, 0);
 }
 
 void CPadInput::EmitKeysym(uint16_t sym, bool down, uint16_t mod)

@@ -140,7 +140,7 @@ updates leave alone; `kodi-reset` clears it (see *Switches*).
 - **DualSense as a game controller** (joystick add-on).
 - **The Media tab:** Kodi is a Games title (the GL driver fails in the Media
   category's sandbox).
-- **The player debug overlay (L3)** raises the output to ~120 Hz during VRR.
+- **The player debug overlay (Ctrl+Shift+O)** raises the output to ~120 Hz during VRR.
 
 ## Settings that matter
 
@@ -429,7 +429,7 @@ sed -n "$((N+1)),$((N+40))p" kodi-klog.txt | grep -a -o "^# [0-9a-f]\{16\}" | aw
 2. Add-on install speed.
 3. Thread stacks out of the title's small flexible-memory pool (it also
    holds the hardware decoder's workspace).
-4. The player debug overlay (L3) during VRR: keep the paced rate
+4. The player debug overlay (Ctrl+Shift+O) during VRR: keep the paced rate
    (`kodi-debug` logs presented frames, pacing and render time every 5 s).
 5. GL driver: cheaper clears and draws at 4K, runtime-selected render size.
 6. A DualSense joystick driver.

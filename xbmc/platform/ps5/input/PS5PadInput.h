@@ -26,7 +26,8 @@ namespace KODI::PLATFORM::PS5
  *   Circle              -> Backspace     Triangle -> C        (Context menu)
  *   Square              -> I             Options  -> Play/Pause media key
  *   L1 / R1             -> Page Up/Down  L2 / R2  -> R / F    (rewind / ffwd)
- *   L3                  -> Tab           R3       -> M        (OSD)
+ *   L3                  -> (none: easily pressed by accident)
+ *   R3                  -> M (OSD)
  *   Touchpad click      -> Escape
  *
  * The proper replacement is a CPeripheralBus so the DualSense shows up as a
