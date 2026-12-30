@@ -12,6 +12,9 @@
 
 #include "MediaSource.h"
 
+#include <cstdlib>
+#include <string>
+
 #include <sys/stat.h>
 
 std::unique_ptr<IStorageProvider> IStorageProvider::CreateInstance()
@@ -45,13 +48,16 @@ void Add(std::vector<CMediaSource>& drives, const char* path, const char* name)
 
 void CPS5StorageProvider::GetLocalDrives(std::vector<CMediaSource>& localDrives)
 {
-  // No local drive entries. The app's own areas (/app0, /download0, /data)
+  // Add-on packages copied to the console, for "Install from zip file".
+  if (const char* home = std::getenv("HOME"))
+    Add(localDrives, (std::string(home) + "/zips").c_str(), "zips");
+
+  // Nothing else. The app's own areas (/app0, /download0, /data)
   // never hold media, and the loader's loopback FTP server is deliberately not
   // offered as a source: browsing or refreshing it drives synchronous FTP
   // Stat/connect round-trips that stall the GUI thread (folder-art probes,
   // directory-provider refreshes). Removed for UI responsiveness. To reach
   // console files, add ftp://127.0.0.1:2121/ (or :1337) as a source manually.
-  (void)localDrives;
 }
 namespace
 {
