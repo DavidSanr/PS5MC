@@ -7,4 +7,9 @@
          tries IPv6 first and waits for it before every HTTPS connection. -->
     <disableipv6>true</disableipv6>
   </network>
+  <audio>
+    <!-- Correct passthrough audio (TrueHD, DTS...) from 20 ms off the video on,
+         instead of 50: 28 ms went uncorrected for a whole film. -->
+    <maxpassthroughoffsyncduration>20</maxpassthroughoffsyncduration>
+  </audio>
 </advancedsettings>
