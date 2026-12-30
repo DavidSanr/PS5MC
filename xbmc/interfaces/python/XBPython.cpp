@@ -69,6 +69,15 @@ XBPython::XBPython()
   CHTTPPythonWsgiInvoker::GlobalInitializeModules();
 #endif
 
+#if defined(TARGET_PS5)
+  // Python's own allocator serves small objects without taking the lock of the
+  // heap it shares with Kodi. It gets its memory with mmap(), of which a title
+  // has little: take that from the heap.
+  static PyObjectArenaAllocator arenas{nullptr, [](void*, size_t size) { return malloc(size); },
+                                       [](void*, void* address, size_t) { free(address); }};
+  PyObject_SetArenaAllocator(&arenas);
+#endif
+
   // Initialize through the PyConfig API so a failed initialization is reported
   // as a PyStatus we can log, instead of Py_Initialize()'s Py_ExitStatusException()
   // which prints to stderr (invisible on some platforms) and exit()s mid-startup.
