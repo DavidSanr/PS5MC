@@ -6,7 +6,8 @@
 # scripts/19-build-python.sh.
 pkgname=ps5-payload-python3
 pkgver=3.14.6
-pkgrel=2
+_pillowver=12.0.0 # as tools/depends/target/pythonmodule-pil
+pkgrel=3
 pkgdesc='Python interpreter, static, for Kodi'
 arch=('any')
 url='https://www.python.org'
@@ -19,11 +20,14 @@ source=("https://www.python.org/ftp/python/$pkgver/Python-$pkgver.tar.xz"
         "ps5-stdio-nomacros.patch"
         "ps5-socket-libscenet.patch"
         "ps5_compat.h"
-        "ps5_pysocket.h")
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+        "ps5_pysocket.h"
+        "https://files.pythonhosted.org/packages/source/p/pillow/pillow-$_pillowver.tar.gz")
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP'
+            '87d4f8125c9988bfbed67af47dd7a953e2fc7b0cc1e7800ec6d2080d490bb353')
 groups=('ps5-payload-dev')
 depends=('ps5-payload-zlib' 'ps5-payload-expat' 'ps5-payload-xz' 'ps5-payload-bzip2'
-         'ps5-payload-openssl' 'ps5-payload-sqlite')
+         'ps5-payload-openssl' 'ps5-payload-sqlite'
+         'ps5-payload-libjpeg-turbo' 'ps5-payload-freetype')
 makedepends=('ps5-payload-sdk')
 
 # The modules Kodi's depends build leaves out, plus those that need what a
@@ -139,6 +143,24 @@ build() {
     echo "==> pyconfig.h consistency check passed"
     make libpython3.14.a
     make pybuilddir.txt   # the target's _sysconfigdata
+
+    # 3. Pillow's C modules, inside libpython as well: a title cannot load
+    #    extension modules. XBPython.cpp registers them. Only their init
+    #    functions stay visible, as the rest has names like add_F and hashtable_new.
+    local _src="$srcdir/pillow-$_pillowver/src" _out="$PWD/pillow" _c _m _keep=()
+    mkdir -p "$_out"
+    printf '#define PILLOW_VERSION "%s"\n' "$_pillowver" > "$_out/version.h"
+    for _c in "$_src"/libImaging/*.c "$_src"/{decode,encode,map,display,outline,path}.c \
+              "$_src"/_imaging{,ft,math,morph}.c; do
+        ${CC} -O2 -w -DHAVE_LIBJPEG -DHAVE_LIBZ -include "$_out/version.h" \
+            -I. -I"$srcdir/Python-$pkgver/Include" -I"$_src" -I"$_src/libImaging" \
+            -I"${PS5_SYSROOT}${PREFIX}/include" -I"${PS5_SYSROOT}${PREFIX}/include/freetype2" \
+            -c "$_c" -o "$_out/$(basename "$_c" .c).o"
+    done
+    for _m in _imaging{,ft,math,morph}; do _keep+=("--keep-global-symbol=PyInit_$_m"); done
+    "$(command -v ld.lld-18 || command -v ld.lld)" -r -o pillow.o "$_out"/*.o
+    ${OBJCOPY} "${_keep[@]}" pillow.o
+    ${AR} rcs libpython3.14.a pillow.o
 }
 
 package() {
@@ -154,6 +176,8 @@ package() {
         --exclude=ensurepip --exclude=__pycache__ -cf - .) |
         tar -xf - -C "${DESTDIR}${PREFIX}/lib/python3.14"
     cp "$(cat pybuilddir.txt)"/_sysconfigdata*.py "${DESTDIR}${PREFIX}/lib/python3.14/"
+    cp -r "$srcdir/pillow-$_pillowver/src/PIL" "${DESTDIR}${PREFIX}/lib/python3.14/"
+    cp "$srcdir/pillow-$_pillowver/LICENSE" "${DESTDIR}${PREFIX}/lib/python3.14/PIL/"
     # Byte-compile the stdlib. The .pyc are never checked against the sources
     # (PEP 552): both ship together in /app0, which is read-only, and each check
     # reads and hashes the source again - on every import of every add-on run. The build-host

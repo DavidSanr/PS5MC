@@ -109,7 +109,7 @@ set(SYSTEM_LDFLAGS -lSceAudioOut -lScePad -lSceUserService -lSceImeDialog -lSceR
 # FindPython adds them only for its own depends builds); each one that the
 # sysroot has, since Python leaves out a module whose library is missing.
 if(ENABLE_PYTHON)
-  foreach(_pylib expat lzma bz2 sqlite3 ssl crypto z m)
+  foreach(_pylib expat lzma bz2 sqlite3 ssl crypto jpeg freetype z m)
     find_library(_pylib_${_pylib} ${_pylib})
     if(_pylib_${_pylib})
       list(APPEND SYSTEM_LDFLAGS -l${_pylib})

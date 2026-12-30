@@ -119,9 +119,9 @@ updates leave alone; `kodi-reset` clears it (see *Switches*).
 
 - **Binary add-ons**, and Python add-ons that need a compiled module: a title
   cannot load libraries at run time. This covers `inputstream.adaptive`
-  (DASH/HLS/DRM streams, e.g. many broadcaster plugins), `script.module.pil`
-  (Pillow; e.g. the Open-Meteo weather add-on) and `pycryptodome`. Pure-Python
-  add-ons work.
+  (DASH/HLS/DRM streams, e.g. many broadcaster plugins) and `pycryptodome`. Pure-Python add-ons
+  work, and so do those that need Pillow (`script.module.pil`), which is built
+  into the interpreter.
 - **Add-on installs are slow:** tens of seconds per package; downloads
   themselves are fast. Being investigated.
 - **Hardware decoding** of HEVC 4:2:2/4:4:4 and 12-bit video: FFmpeg decodes
@@ -425,7 +425,7 @@ sed -n "$((N+1)),$((N+40))p" kodi-klog.txt | grep -a -o "^# [0-9a-f]\{16\}" | aw
 ## Roadmap
 
 1. Binary add-ons: an in-process ELF loader (`overlay/xbmc/platform/ps5/elf/`,
-   host-tested) for `inputstream.adaptive`; Pillow built into the interpreter.
+   host-tested) for `inputstream.adaptive`.
 2. Add-on install speed.
 3. Thread stacks out of the title's small flexible-memory pool (it also
    holds the hardware decoder's workspace).

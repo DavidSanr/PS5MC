@@ -34,6 +34,16 @@
 
 #include <algorithm>
 
+#if defined(TARGET_PS5)
+extern "C"
+{
+PyObject* PyInit__imaging();
+PyObject* PyInit__imagingft();
+PyObject* PyInit__imagingmath();
+PyObject* PyInit__imagingmorph();
+}
+#endif
+
 XBPython::XBPython()
 {
   CServiceBroker::GetAnnouncementManager()->AddAnnouncer(this);
@@ -76,6 +86,12 @@ XBPython::XBPython()
   static PyObjectArenaAllocator arenas{nullptr, [](void*, size_t size) { return malloc(size); },
                                        [](void*, void* address, size_t) { free(address); }};
   PyObject_SetArenaAllocator(&arenas);
+
+  // Pillow's C modules are part of libpython (ps5/pacbrew/python3).
+  PyImport_AppendInittab("PIL._imaging", PyInit__imaging);
+  PyImport_AppendInittab("PIL._imagingft", PyInit__imagingft);
+  PyImport_AppendInittab("PIL._imagingmath", PyInit__imagingmath);
+  PyImport_AppendInittab("PIL._imagingmorph", PyInit__imagingmorph);
 #endif
 
   // Initialize through the PyConfig API so a failed initialization is reported

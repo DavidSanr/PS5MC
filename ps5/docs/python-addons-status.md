@@ -32,7 +32,7 @@ dependency; script 12 now deletes kodi.bin after installing libkodishim so a
 rebuilt shim is actually relinked (two "failed" iterations were stale builds).
 
 ## Known limits
-- Add-ons needing binary modules (PIL/Pillow, cryptography, lxml) still fail
+- Add-ons needing binary modules (cryptography, lxml) still fail
   with ModuleNotFoundError — needs the binary-add-on ELF loader (separate work).
 - `select()` in a title is slow; Kodi curl uses `curl_multi_wait` (patch 0019).
   Python's `selectors` uses kqueue/poll — not yet characterized.

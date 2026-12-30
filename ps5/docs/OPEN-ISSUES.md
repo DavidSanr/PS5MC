@@ -65,7 +65,7 @@ interfaces with `getifaddrs`. *Confirm:* the self-test line `interfaces:
 ioctl(SIOCGIFCONF) REFUSED ...` shows the old path failed; Add videos >
 Browse > UPnP devices lists a DLNA server on the network.
 
-**Binary add-ons** (inputstream.adaptive, Pillow, pycryptodome) do not load.
+**Binary add-ons** (inputstream.adaptive, pycryptodome) do not load.
 The in-process ELF loader runs and faulted in `ps5elf::resolve`; it writes a
 klog trace before each step. The test add-on ships in `ps5/addons/test.binary.ps5`
 (stage with `ps5/tools/ps5-stage2-binary-addon.sh`). *Next:* enable it, capture
