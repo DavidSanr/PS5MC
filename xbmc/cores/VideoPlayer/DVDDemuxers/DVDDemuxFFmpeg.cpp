@@ -1482,7 +1482,9 @@ bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
     else
     {
       ret = -1;
-      if (timingsKnown && durationIsMeasured && !m_checkTransportStream && m_seekStream >= 0 &&
+      // m_seekStream is only set along with m_checkTransportStream
+      const int stream = av_find_default_stream_index(m_pFormatContext);
+      if (timingsKnown && durationIsMeasured && !m_checkTransportStream && stream >= 0 &&
           m_pFormatContext->pb && !m_pInput->IsRealtime() &&
           strcmp(m_pFormatContext->iformat->name, "mpegts") == 0 &&
           URIUtils::IsInternetStream(m_pInput->GetFileName()))
@@ -1490,7 +1492,7 @@ bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
         if (m_currentPts != DVD_NOPTS_VALUE)
           m_seekPoints.try_emplace(static_cast<int64_t>(m_currentPts) + starttime,
                                    avio_tell(m_pFormatContext->pb));
-        if (SeekTransportStream(m_pFormatContext, m_seekStream, seek_pts, m_seekPoints))
+        if (SeekTransportStream(m_pFormatContext, stream, seek_pts, m_seekPoints))
           ret = 0;
         else
           m_seekPoints.clear(); // one of them may be wrong
