@@ -23,6 +23,8 @@
 #include <utility>
 #include <vector>
 
+extern "C" int sceKernelAvailableFlexibleMemorySize(size_t* size);
+
 using namespace KODI::PLATFORM::PS5;
 
 namespace
@@ -463,7 +465,21 @@ void CAESinkPS5::Deinitialize()
 bool CAESinkPS5::Output(const uint8_t* block)
 {
   // blocks until the previous block has finished playing; this one starts then
-  const int32_t result = sceAudioOutOutput(m_handle, block);
+  int32_t result;
+  try
+  {
+    result = sceAudioOutOutput(m_handle, block);
+  }
+  catch (...)
+  {
+    // The library has thrown a C++ exception of its own here, seen once with no
+    // cause known. Uncaught, it takes Kodi down; a failed write reopens the port.
+    size_t flexibleFree = 0;
+    sceKernelAvailableFlexibleMemorySize(&flexibleFree);
+    CLog::Log(LOGERROR, "CAESinkPS5: sceAudioOutOutput threw an exception ({} MiB flexible free)",
+              flexibleFree >> 20);
+    return false;
+  }
   m_blockStarted = std::chrono::steady_clock::now();
   if (result < 0)
   {
