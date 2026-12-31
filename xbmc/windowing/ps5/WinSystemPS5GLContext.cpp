@@ -11,6 +11,7 @@
 #include "platform/ps5/video/VideoBufferPS5.h"
 
 #include "platform/ps5/SandboxPS5.h"
+#include "platform/ps5/StallTracer.h"
 #include "platform/ps5/VideoOutInfo.h"
 #include "settings/DisplaySettings.h"
 
@@ -359,6 +360,8 @@ void CWinSystemPS5GLContext::TrackCadence()
 
 void CWinSystemPS5GLContext::PresentRender(bool rendered, bool videoLayer)
 {
+  KODI::PLATFORM::PS5::StallTracerFrame();
+
   if (!m_bRenderCreated)
     return;
 

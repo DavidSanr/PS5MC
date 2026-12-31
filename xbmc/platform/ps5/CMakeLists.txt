@@ -4,6 +4,7 @@ set(SOURCES CPUInfoPS5.cpp
             PlatformPS5.cpp
             PS5InterfaceForCLog.cpp
             SandboxPS5.cpp
+            StallTracer.cpp
             VideoOutInfo.cpp
             strptime.cpp)
 
@@ -12,6 +13,7 @@ set(HEADERS CPUInfoPS5.h
             PlatformPS5.h
             PS5InterfaceForCLog.h
             SandboxPS5.h
+            StallTracer.h
             VideoOutInfo.h
             sce/SceAudioOut.h
             sce/SceImeDialog.h

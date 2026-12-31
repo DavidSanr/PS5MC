@@ -634,6 +634,7 @@ int main(int argc, char* argv[])
     const char* env;
   } kSwitches[] = {
       {"kodi-debug", "KODI_PS5_DEBUG"},
+      {"kodi-stalls", "KODI_PS5_STALLS"},
   };
   for (const auto& sw : kSwitches)
   {

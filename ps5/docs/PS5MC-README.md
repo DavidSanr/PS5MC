@@ -229,6 +229,7 @@ place, then start Kodi:
 | File | Effect |
 | --- | --- |
 | `kodi-debug` | debug-level logging (slower; remove when done) |
+| `kodi-stalls` | log what the interface is doing whenever it freezes for over 0.4 s |
 | `kodi-reset` | wipe this build's Kodi data once, then start fresh |
 | `kodi-uninstall` | wipe this build's Kodi data and quit |
 | `kodi-home-download0` | *(title folder only, development)* keep Kodi's data in the title's save data instead of `/data/ps5mc/...` |
