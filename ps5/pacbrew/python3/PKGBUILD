@@ -7,7 +7,7 @@
 pkgname=ps5-payload-python3
 pkgver=3.14.6
 _pillowver=12.0.0 # as tools/depends/target/pythonmodule-pil
-pkgrel=4
+pkgrel=5
 pkgdesc='Python interpreter, static, for Kodi'
 arch=('any')
 url='https://www.python.org'
