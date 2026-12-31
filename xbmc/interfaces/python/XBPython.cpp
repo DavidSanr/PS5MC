@@ -33,6 +33,7 @@
 #endif
 
 #include <algorithm>
+#include <thread>
 
 #if defined(TARGET_PS5)
 extern "C"
@@ -42,6 +43,23 @@ PyObject* PyInit__imagingft();
 PyObject* PyInit__imagingmath();
 PyObject* PyInit__imagingmorph();
 }
+
+namespace
+{
+void* ThreadPointer()
+{
+  void* self;
+  __asm__("movq %%fs:0, %0" : "=r"(self));
+  return self;
+}
+
+bool HasThreadPointers()
+{
+  void* other = nullptr;
+  std::thread([&other] { other = ThreadPointer(); }).join();
+  return other && ThreadPointer() && other != ThreadPointer();
+}
+} // namespace
 #endif
 
 XBPython::XBPython()
@@ -80,6 +98,14 @@ XBPython::XBPython()
 #endif
 
 #if defined(TARGET_PS5)
+  // Our Python tells threads apart by this pointer (ps5-current-thread-state.patch)
+  if (!HasThreadPointers())
+  {
+    CLog::Log(LOGFATAL, "XBPython: no thread pointer at fs:0; Python add-ons are unavailable");
+    m_bindingModulesLoaded = false;
+    return;
+  }
+
   // Python's own allocator serves small objects without taking the lock of the
   // heap it shares with Kodi. It gets its memory with mmap(), of which a title
   // has little: take that from the heap.

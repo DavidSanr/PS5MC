@@ -1,0 +1,114 @@
+--- a/Include/internal/pycore_pystate.h	2026-06-10 10:03:53.000000000 +0000
++++ b/Include/internal/pycore_pystate.h	2026-12-31 00:07:32.677750595 +0000
+@@ -89,7 +89,34 @@
+ /* Variable and static inline functions for in-line access to current thread
+    and interpreter state */
+ 
+-#if defined(HAVE_THREAD_LOCAL) && !defined(Py_BUILD_CORE_MODULE)
++#if defined(PS5_SINGLE_GIL)
++/* Thread-local variables are emulated on the PS5: each access is a call that
++   goes through pthread_getspecific(). All interpreters share one GIL here
++   (init_interp_settings() refuses another), and only the thread that holds it
++   has a current thread state, so remember that thread and its state. */
++struct _Py_current_holder {
++    void *volatile thread;
++    PyThreadState *volatile tstate;
++};
++PyAPI_DATA(struct _Py_current_holder) _Py_current_holder;
++
++static inline void *
++_Py_current_thread_pointer(void)
++{
++    void *self;
++    __asm__("movq %%fs:0, %0" : "=r" (self)); /* as _Py_ThreadId() */
++    return self;
++}
++
++static inline PyThreadState *
++_Py_current_holder_get(void)
++{
++    if (_Py_current_holder.thread != _Py_current_thread_pointer()) {
++        return NULL;
++    }
++    return _Py_current_holder.tstate;
++}
++#elif defined(HAVE_THREAD_LOCAL) && !defined(Py_BUILD_CORE_MODULE)
+ extern _Py_thread_local PyThreadState *_Py_tss_tstate;
+ #endif
+ 
+@@ -114,7 +141,9 @@
+ static inline PyThreadState*
+ _PyThreadState_GET(void)
+ {
+-#if defined(HAVE_THREAD_LOCAL) && !defined(Py_BUILD_CORE_MODULE)
++#if defined(PS5_SINGLE_GIL)
++    return _Py_current_holder_get();
++#elif defined(HAVE_THREAD_LOCAL) && !defined(Py_BUILD_CORE_MODULE)
+     return _Py_tss_tstate;
+ #else
+     return _PyThreadState_GetCurrent();
+--- a/Python/pylifecycle.c	2026-06-10 10:03:53.000000000 +0000
++++ b/Python/pylifecycle.c	2026-12-31 00:07:40.660316811 +0000
+@@ -570,7 +570,13 @@
+     switch (config->gil) {
+     case PyInterpreterConfig_DEFAULT_GIL: break;
+     case PyInterpreterConfig_SHARED_GIL: break;
+-    case PyInterpreterConfig_OWN_GIL: break;
++    case PyInterpreterConfig_OWN_GIL:
++#if defined(PS5_SINGLE_GIL)
++        if (!_Py_IsMainInterpreter(interp)) {
++            return _PyStatus_ERR("an interpreter with its own GIL is not supported");
++        }
++#endif
++        break;
+     default:
+         return _PyStatus_ERR("invalid interpreter config 'gil' value");
+     }
+--- a/Python/pystate.c	2026-06-10 10:03:53.000000000 +0000
++++ b/Python/pystate.c	2026-12-31 00:07:40.660994911 +0000
+@@ -67,14 +67,18 @@
+  */
+ 
+ 
+-#ifdef HAVE_THREAD_LOCAL
++#if defined(PS5_SINGLE_GIL)
++struct _Py_current_holder _Py_current_holder;
++#elif defined(HAVE_THREAD_LOCAL)
+ _Py_thread_local PyThreadState *_Py_tss_tstate = NULL;
+ #endif
+ 
+ static inline PyThreadState *
+ current_fast_get(void)
+ {
+-#ifdef HAVE_THREAD_LOCAL
++#if defined(PS5_SINGLE_GIL)
++    return _Py_current_holder_get();
++#elif defined(HAVE_THREAD_LOCAL)
+     return _Py_tss_tstate;
+ #else
+     // XXX Fall back to the PyThread_tss_*() API.
+@@ -86,7 +90,10 @@
+ current_fast_set(_PyRuntimeState *Py_UNUSED(runtime), PyThreadState *tstate)
+ {
+     assert(tstate != NULL);
+-#ifdef HAVE_THREAD_LOCAL
++#if defined(PS5_SINGLE_GIL)
++    _Py_current_holder.tstate = tstate;
++    _Py_current_holder.thread = _Py_current_thread_pointer();
++#elif defined(HAVE_THREAD_LOCAL)
+     _Py_tss_tstate = tstate;
+ #else
+     // XXX Fall back to the PyThread_tss_*() API.
+@@ -97,7 +104,11 @@
+ static inline void
+ current_fast_clear(_PyRuntimeState *Py_UNUSED(runtime))
+ {
+-#ifdef HAVE_THREAD_LOCAL
++#if defined(PS5_SINGLE_GIL)
++    if (_Py_current_holder.thread == _Py_current_thread_pointer()) {
++        _Py_current_holder.thread = NULL;
++    }
++#elif defined(HAVE_THREAD_LOCAL)
+     _Py_tss_tstate = NULL;
+ #else
+     // XXX Fall back to the PyThread_tss_*() API.
